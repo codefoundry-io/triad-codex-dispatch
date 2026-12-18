@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 
 from jsonschema import Draft202012Validator
 from referencing import Registry
@@ -564,3 +565,109 @@ def collect(basis_file: Path) -> dict:
     _load_basis(basis_file)
     return {"status": status, "content_digest": basis["content_digest"], "legs": legs,
             "families": sorted(families), "missing": missing, "selection_deviations": deviations}
+
+
+def _native_result(reply: dict) -> bytes:
+    blocks = reply["output"]
+    if (not isinstance(blocks, list) or len(blocks) != 2
+            or any(set(b) != {"type", "text"} or b["type"] != "input_text" for b in blocks)
+            or not re.fullmatch(r"Script completed\nWall time [0-9]+(?:\.[0-9]+)? seconds\nOutput:\n",
+                                blocks[0]["text"])):
+        raise ValueError("unsupported native result framing")
+    result = _json(blocks[1]["text"])
+    if (set(result) != {"chunk_id", "wall_time_seconds", "exit_code", "original_token_count", "output"}
+            or type(result["exit_code"]) is not int or result["exit_code"] != 0):
+        raise ValueError("incomplete native execution")
+    return result["output"].encode("utf-8")
+
+
+def _native_events(raw: bytes):
+    """Reduce the selected single-turn stream to ordered boundaries and calls."""
+    if not raw.endswith(b"\n"):
+        raise ValueError("incomplete native event stream")
+    for line in raw[:-1].split(b"\n"):
+        event = _json(line)
+        if event["type"] in ("world_state", "inter_agent_communication_metadata", "token_usage_record"):
+            continue
+        kind, payload = event["type"], event["payload"]
+        if kind == "event_msg":
+            if payload["type"] in ("item_completed", "token_count", "thread_settings_applied",
+                                   "agent_message", "agent_reasoning"):
+                continue
+            if payload["type"] not in ("task_started", "task_complete"):
+                raise ValueError("unknown native event")
+            kind = payload["type"]
+        elif kind == "response_item":
+            if payload["type"] in ("message", "reasoning", "additional_tools",
+                                   "agent_message", "configuration_update"):
+                continue
+            if payload["type"] not in ("custom_tool_call", "custom_tool_call_output"):
+                raise ValueError("unsupported native activity")
+            kind = payload["type"]
+        elif kind not in ("session_meta", "turn_context"):
+            raise ValueError("unknown native record")
+        yield kind, payload
+
+
+def extract_native_observation(stream: Path, destination: Path, *, prompt: Path, digest: str,
+                               parent: str, handle: str, agent_path: str, model: str, effort: str,
+                               build: str, read_tokens: int, approved_calls: tuple[str, ...] = ()) -> dict:
+    """Rehearsal only. Leader supplies a fresh attempt and adjudicates later source calls by ID."""
+    if (build != "0.179.0-alpha.5.1" or type(read_tokens) is not int or read_tokens <= 0
+            or not all(isinstance(s, str) and s.strip() for s in (model, effort, parent, handle))
+            or parent == handle or not re.fullmatch(r"/root/[a-z0-9_]+", agent_path)
+            or not re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(prompt))):
+        raise ValueError("unsupported native rehearsal profile")
+    body = _read(prompt)
+    if not body or _hash(body) != digest:
+        raise ValueError("native prompt mismatch")
+    expected = [(f"shasum -a 256 {prompt}", 256, f"{digest}  {prompt}\n".encode()),
+                (f"cat {prompt}", read_tokens, body)]
+    raw = _read(stream)
+    events = iter(_native_events(raw))
+
+    def take(kind):
+        actual, payload = next(events)
+        if actual != kind:
+            raise ValueError("unexpected native event order")
+        return payload
+
+    ids = []
+    try:
+        meta = take("session_meta")
+        spawn = meta["source"]["subagent"]["thread_spawn"]
+        start = take("task_started")
+        context = take("turn_context")
+        turn = context["turn_id"]
+        if (meta["id"] != handle or meta["cli_version"] != build or spawn["depth"] != 1
+                or spawn["parent_thread_id"] != parent or spawn["agent_path"] != agent_path
+                or not isinstance(turn, str) or not turn or start["turn_id"] != turn
+                or context["model"] != model or context["effort"] != effort):
+            raise ValueError("unbound native session")
+        for index in range(2 + len(approved_calls)):
+            call = take("custom_tool_call")
+            reply = take("custom_tool_call_output")
+            key, command = call["call_id"], call["input"]
+            if (not isinstance(key, str) or not key or key in ids or reply["call_id"] != key
+                    or call["status"] != "completed" or call["name"] != "exec"
+                    or not isinstance(command, str) or not command.strip()):
+                raise ValueError("invalid native call pair")
+            ids.append(key)
+            if index < 2:
+                cmd, budget, output = expected[index]
+                literal = f"text(await tools.exec_command({{cmd:'{cmd}',max_output_tokens:{budget}}}))\n"
+                if command != literal or _native_result(reply) != output:
+                    raise ValueError("native delivery mismatch")
+            elif key != approved_calls[index - 2] or str(prompt) in command:
+                raise ValueError("unapproved native access")
+        if take("task_complete")["turn_id"] != turn or next(events, None) is not None:
+            raise ValueError("ambiguous native completion")
+    except (KeyError, TypeError, AttributeError, StopIteration) as exc:
+        raise ValueError("unsupported native stream") from exc
+    # The history control lost content despite a full record. Never admit on this evidence.
+    observation = dict(admissible=False, parent=parent, handle=handle, agent_path=agent_path, turn_id=turn,
+                       model=model, effort=effort, build=build, read_tokens=read_tokens,
+                       prompt=str(prompt), digest=digest, bytes=len(body), call_ids=ids,
+                       stream_sha256=_hash(raw))
+    _seal(destination, observation)
+    return observation
