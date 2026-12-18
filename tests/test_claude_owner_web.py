@@ -157,7 +157,8 @@ def test_C32_v2_request_has_strict_transient_authorization(round_fixture, value)
     assert shared_web_clause() in Path(first["prompt_file"]).read_text()
     assert basis["adapters"]["n"]["native_web_available"] is True
     native = start(fixture, "n")
-    assert shared_web_clause() in native["invocation"]["arguments"]["message"]
+    assert json.dumps(native["input_file"]) in native["invocation"]["arguments"]["message"]
+    assert shared_web_clause() in Path(native["input_file"]).read_text()
     finish(fixture, native, failed=True)
     native_retry = mod.allocate_attempt(Path(basis["basis_file"]), "n", diagnosis="transient failure")
     assert native_retry["adapter"]["native_web_available"] is True

@@ -102,3 +102,82 @@ def test_safe_with_blocker_or_question_remains_invalid_and_incomplete(round_fixt
         terminal = finish(fixture, start(fixture, name), changes=changes if name == "trial" else {})
         assert terminal["state"] == ("INVALID" if name == "trial" else "COMPLETE")
     assert mod.collect(Path(basis["basis_file"]))["status"] == "INCOMPLETE"
+
+
+@pytest.mark.parametrize("fault", ["occupied", "linked", "writable"])
+def test_native_handoff_refuses_unsafe_input(round_fixture, monkeypatch, fault):
+    fixture = round_fixture()
+    mod, _, root, *_ = fixture
+    assigned = root / "inputs/codex/attempt-1/prompt.md"
+    if fault == "occupied":
+        assigned.parent.mkdir(parents=True)
+        assigned.write_bytes(b"owned")
+    elif fault == "linked":
+        (root / "inputs").symlink_to(root / "results")
+    else:
+        refresh = mod.lifecycle._refresh_lifecycle_activity
+
+        def change_mode(path):
+            refresh(path)
+            if assigned.exists():
+                assigned.chmod(0o600)
+
+        monkeypatch.setattr(mod.lifecycle, "_refresh_lifecycle_activity", change_mode)
+    with pytest.raises(ValueError):
+        start(fixture, "codex")
+    if fault == "occupied":
+        assert assigned.read_bytes() == b"owned"
+
+
+@pytest.mark.parametrize("stage", ["record", "collect"])
+@pytest.mark.parametrize("fault", ["missing", "changed", "symlink", "writable", "hardlink"])
+def test_native_input_loss_preserves_terminal_custody(round_fixture, stage, fault):
+    fixture = round_fixture()
+    mod, basis, *_ = fixture
+    item = start(fixture, "codex")
+    path = Path(item["input_file"])
+    original = path.read_bytes()
+    terminal = Path(item["folder"]) / "terminal.json"
+    if stage == "collect":
+        assert finish(fixture, item)["state"] == "COMPLETE"
+    if fault == "writable":
+        path.chmod(0o600)
+    elif fault == "hardlink":
+        path.with_suffix(".link").hardlink_to(path)
+    else:
+        path.unlink()
+        if fault == "changed":
+            path.write_bytes(b"replacement")
+            path.chmod(0o400)
+        elif fault == "symlink":
+            path.symlink_to(item["prompt_file"])
+    if stage == "record":
+        reply = b"failure report\n"
+        assert finish(fixture, item, failed=True, raw_override=reply)["state"] == "INVALID"
+        assert Path(item["result_file"]).read_bytes() == reply
+        assert Path(item["receipt_file"]).is_file()
+        path.unlink(missing_ok=True)
+        path.write_bytes(original)
+        path.chmod(0o400)
+        with pytest.raises(ValueError):
+            mod.allocate_attempt(Path(basis["basis_file"]), "codex", diagnosis="provider failure")
+    sealed = terminal.read_bytes()
+    assert mod.collect(Path(basis["basis_file"]))["legs"]["codex"]["state"] == "INVALID"
+    assert terminal.read_bytes() == sealed
+
+
+def test_prior_input_loss_withholds_agreement_after_diagnosed_retry(round_fixture):
+    fixture = round_fixture()
+    mod, basis, *_ = fixture
+    file = Path(basis["basis_file"])
+    first = start(fixture, "codex")
+    assert finish(fixture, first, failed=True)["state"] == "FAILED_TO_RUN"
+    finish(fixture, mod.allocate_attempt(file, "codex", diagnosis="confirmed outage"))
+    for name in basis["enabled"]:
+        if name != "codex":
+            finish(fixture, start(fixture, name))
+    assert mod.collect(file)["status"] == "AGREED"
+    Path(first["input_file"]).unlink()
+    result = mod.collect(file)
+    assert result["status"] == "INCOMPLETE"
+    assert result["legs"]["codex"]["state"] == "INVALID"

@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
-import re
 
 from jsonschema import Draft202012Validator
 from referencing import Registry
@@ -220,8 +219,37 @@ def _prompt(basis: dict, binding: dict, adapter: dict) -> str:
         review_kind=request["review_kind"], review_date=basis["review_date"])
 
 
-def _invocation(binding: dict, adapter: dict, folder: Path, prompt: str, *, runtime_context=None) -> dict:
+def _input_path(folder: Path) -> Path:
+    return folder.parents[2] / "inputs" / folder.parent.name / folder.name / "prompt.md"
+
+
+def _create_input(path: Path, raw: bytes) -> None:
+    for directory in (path.parents[2], path.parents[1], path.parent):
+        directory.mkdir(exist_ok=True)
+        lifecycle._canonical_directory(directory, "native input directory")
+    lifecycle._write_new(path, raw)
+    path.chmod(0o400, follow_symlinks=False)
+
+
+def _input_valid(item: dict) -> bool:
+    path = _input_path(Path(item["folder"]))
+    try:
+        status = path.lstat()
+        return (item["input_file"] == str(path) and status.st_nlink == 1
+                and not status.st_mode & 0o222 and status.st_mode & 0o400 != 0
+                and _hash(_read(path)) == item["input_sha256"] == item["files"][item["prompt_file"]])
+    except (OSError, lifecycle.RoundIntegrityError):
+        return False
+
+
+def _invocation(binding: dict, adapter: dict, folder: Path, _prompt: str | None = None, *, runtime_context=None) -> dict:
     if adapter["family"] == "codex":
+        prompt = (
+            "Before review, make one standalone raw read at the default tool budget of your assigned "
+            f"prompt file (JSON path) {json.dumps(str(_input_path(folder)))}. "
+            "No digest call, budget override, split read or reread. If acquisition fails or you discover "
+            "clipping or missing text, stop and report it immediately. Otherwise follow the file's instructions."
+        )
         return {"tool": "collaboration.spawn_agent", "arguments": {
             "task_name": "review_" + _hash((binding["review_id"] + ":" + binding["leg_name"]).encode())[:12] + "_" + str(binding["attempt"]),
             "fork_turns": "none", "model": adapter["model"],
@@ -288,7 +316,7 @@ def _allocation(basis: dict, name: str, path: Path) -> dict:
     _check_files(item["files"])
     if basis.get("runtime_context") is not None:
         expected = _invocation(item["binding"], item["adapter"], path,
-                               _read(path / "prompt.md").decode(), runtime_context=basis["runtime_context"])
+                               runtime_context=basis["runtime_context"])
         if item["invocation"] != expected:
             raise ValueError("allocated invocation differs from retained runtime")
     return item
@@ -301,6 +329,8 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
     number = len(attempts) + 1
     if attempts:
         previous = _allocation(basis, name, attempts[-1])
+        if adapter["family"] == "codex" and not _input_valid(previous):
+            raise ValueError("native input lost; full new review required")
         terminal = _terminal(previous)
         if (terminal["state"] != "FAILED_TO_RUN" or not isinstance(diagnosis, str) or not diagnosis.strip()):
             raise ValueError("only diagnosed failed-to-run attempts permit same-basis retry")
@@ -316,7 +346,7 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
         if _controls(adapter) != _controls(basis["adapters"][name]):
             raise ValueError("launch controls changed; every entry requires a new basis")
     binding = _binding(basis, name, number)
-    prompt = _prompt(basis, binding, adapter)
+    raw = _prompt(basis, binding, adapter).encode("utf-8")
     parent = Path(basis["root"]) / "results" / name
     parent.mkdir(exist_ok=True)
     lifecycle._canonical_directory(parent, "v2 entry custody")
@@ -325,21 +355,47 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
         folder.mkdir()
     except FileExistsError:
         raise ValueError("v2 attempt already allocated") from None
-    lifecycle._write_new(folder / "prompt.md", prompt.encode("utf-8"))
+    lifecycle._write_new(folder / "prompt.md", raw)
+    digest = _hash(raw)
     item = {"binding": binding, "folder": str(folder), "adapter": adapter, "diagnosis": diagnosis,
             "prompt_file": str(folder / "prompt.md"), "result_file": str(folder / "result.json"),
             "read_evidence_file": str(folder / "read-evidence.json"),
             "receipt_file": str(folder / "provider-receipt.json"),
-            "invocation": _invocation(binding, adapter, folder, prompt, runtime_context=basis.get("runtime_context")),
-            "files": {str(folder / "prompt.md"): _hash(prompt.encode("utf-8")),
+            "invocation": _invocation(binding, adapter, folder, runtime_context=basis.get("runtime_context")),
+            "files": {str(folder / "prompt.md"): digest,
                       **_adapter_files({name: adapter})}}
+    if adapter["family"] == "codex":
+        assigned = _input_path(folder)
+        _create_input(assigned, raw)
+        item.update(input_file=str(assigned), input_sha256=digest)
     _load_basis(basis_file)
     _seal(folder / "allocation.json", item)
     lifecycle._refresh_lifecycle_activity(Path(basis["request"]["prepared_dir"]))
+    if adapter["family"] == "codex" and not _input_valid(item):
+        raise ValueError("native input unavailable or changed before handoff")
     return item
 
 
-def _observations(item: dict, receipt: dict, reads: dict, raw: bytes) -> tuple[str, dict | None]:
+def _reported_input_failure(item: dict, receipt: dict, reads: dict) -> bool:
+    fields = {"agent_id", "attempt", "path", "reason"}
+    reported = False
+    for entry in reads["observations"] or ():
+        if not isinstance(entry, dict):
+            continue
+        reserved = entry.get("kind") == "native-input-failure"
+        if not reserved and (receipt["observation_source"] != "native-host" or not fields.issubset(entry)):
+            continue
+        if (not reserved or set(entry) != fields | {"kind"}
+                or receipt["observation_source"] != "native-host"
+                or type(entry["attempt"]) is not int or entry["attempt"] != item["binding"]["attempt"]
+                or entry["agent_id"] != receipt["provider_reference"] or entry["path"] != item["input_file"]
+                or entry["reason"] not in ("acquisition-failed", "clipped", "mismatch", "forbidden-access", "loss-reported")):
+            raise ValueError("invalid native input failure observation")
+        reported = True
+    return reported
+
+
+def _observations(item: dict, receipt: dict, reads: dict, raw: bytes, *, input_valid: bool | None) -> tuple[str, dict | None]:
     binding, adapter = item["binding"], item["adapter"]
     if (not isinstance(receipt, dict) or receipt.get("review_binding") != binding
             or not isinstance(reads, dict) or reads.get("review_binding") != binding):
@@ -375,6 +431,10 @@ def _observations(item: dict, receipt: dict, reads: dict, raw: bytes) -> tuple[s
             or any(type(receipt.get(key)) is not int for key in ("exit_code", "vendor_exit_code"))
             or any(not isinstance(receipt.get(key), str) for key in ("stdout", "stderr", "classification"))):
         raise ValueError("terminal host observation is required")
+    if adapter["family"] == "codex" and type(input_valid) is not bool:
+        raise ValueError("missing native input check")
+    if _reported_input_failure(item, receipt, reads) or input_valid is False:
+        return "INVALID", None
     failed = receipt["exit_code"] != 0 or receipt["vendor_exit_code"] != 0 or receipt["classification"] != "ok"
     if failed:
         # An event/containment refusal is not a failed-to-run review. Retain it,
@@ -402,7 +462,7 @@ def _terminal(item: dict) -> dict:
     _check_files(terminal["files"])
     state, verdict = _observations(item, _json(_read(Path(item["receipt_file"]))),
                                    _json(_read(Path(item["read_evidence_file"]))),
-                                   _read(Path(item["result_file"])))
+                                   _read(Path(item["result_file"])), input_valid=terminal.get("input_valid"))
     if state != terminal["state"] or verdict != terminal["verdict"]:
         raise ValueError("terminal record differs from its evidence")
     return terminal
@@ -415,7 +475,8 @@ def record_attempt(basis_file: Path, name: str, *, receipt: dict,
     if not attempts:
         raise ValueError("entry has no allocated invocation")
     item = _allocation(basis, name, attempts[-1])
-    state, verdict = _observations(item, receipt, read_evidence, raw_verdict)
+    input_valid = _input_valid(item) if item["adapter"]["family"] == "codex" else None
+    state, verdict = _observations(item, receipt, read_evidence, raw_verdict, input_valid=input_valid)
     observed = {str(path): _hash(raw) for path, raw in (host_files or {}).items()}
     _check_files(observed)
     files = {item["result_file"]: raw_verdict, item["read_evidence_file"]: _bytes(read_evidence),
@@ -424,6 +485,8 @@ def record_attempt(basis_file: Path, name: str, *, receipt: dict,
         lifecycle._write_new(Path(path), raw)
     terminal = {"binding": item["binding"], "state": state, "verdict": verdict,
                 "files": {**observed, **{path: _hash(raw) for path, raw in files.items()}}}
+    if input_valid is not None:
+        terminal["input_valid"] = input_valid
     _load_basis(basis_file)
     _seal(attempts[-1] / "terminal.json", terminal)
     lifecycle._refresh_lifecycle_activity(Path(basis["request"]["prepared_dir"]))
@@ -544,11 +607,16 @@ def collect(basis_file: Path) -> dict:
     for name in basis["enabled"]:
         attempts = _attempts(basis, name)
         terminal = None
+        input_lost = False
         for folder in attempts:
             item = _allocation(basis, name, folder)
+            if item["adapter"]["family"] == "codex" and not _input_valid(item):
+                input_lost = True
             terminal = _terminal(item) if (folder / "terminal.json").exists() else None
             if folder != attempts[-1] and (terminal is None or terminal["state"] != "FAILED_TO_RUN"):
                 raise ValueError("retry history requires every prior failed-to-run terminal")
+        if input_lost:
+            terminal = {"state": "INVALID"}
         if terminal is None or terminal["state"] != "COMPLETE":
             missing.append(name)
             legs[name] = {"state": terminal["state"] if terminal else "MISSING"}
@@ -565,109 +633,3 @@ def collect(basis_file: Path) -> dict:
     _load_basis(basis_file)
     return {"status": status, "content_digest": basis["content_digest"], "legs": legs,
             "families": sorted(families), "missing": missing, "selection_deviations": deviations}
-
-
-def _native_result(reply: dict) -> bytes:
-    blocks = reply["output"]
-    if (not isinstance(blocks, list) or len(blocks) != 2
-            or any(set(b) != {"type", "text"} or b["type"] != "input_text" for b in blocks)
-            or not re.fullmatch(r"Script completed\nWall time [0-9]+(?:\.[0-9]+)? seconds\nOutput:\n",
-                                blocks[0]["text"])):
-        raise ValueError("unsupported native result framing")
-    result = _json(blocks[1]["text"])
-    if (set(result) != {"chunk_id", "wall_time_seconds", "exit_code", "original_token_count", "output"}
-            or type(result["exit_code"]) is not int or result["exit_code"] != 0):
-        raise ValueError("incomplete native execution")
-    return result["output"].encode("utf-8")
-
-
-def _native_events(raw: bytes):
-    """Reduce the selected single-turn stream to ordered boundaries and calls."""
-    if not raw.endswith(b"\n"):
-        raise ValueError("incomplete native event stream")
-    for line in raw[:-1].split(b"\n"):
-        event = _json(line)
-        if event["type"] in ("world_state", "inter_agent_communication_metadata", "token_usage_record"):
-            continue
-        kind, payload = event["type"], event["payload"]
-        if kind == "event_msg":
-            if payload["type"] in ("item_completed", "token_count", "thread_settings_applied",
-                                   "agent_message", "agent_reasoning"):
-                continue
-            if payload["type"] not in ("task_started", "task_complete"):
-                raise ValueError("unknown native event")
-            kind = payload["type"]
-        elif kind == "response_item":
-            if payload["type"] in ("message", "reasoning", "additional_tools",
-                                   "agent_message", "configuration_update"):
-                continue
-            if payload["type"] not in ("custom_tool_call", "custom_tool_call_output"):
-                raise ValueError("unsupported native activity")
-            kind = payload["type"]
-        elif kind not in ("session_meta", "turn_context"):
-            raise ValueError("unknown native record")
-        yield kind, payload
-
-
-def extract_native_observation(stream: Path, destination: Path, *, prompt: Path, digest: str,
-                               parent: str, handle: str, agent_path: str, model: str, effort: str,
-                               build: str, read_tokens: int, approved_calls: tuple[str, ...] = ()) -> dict:
-    """Rehearsal only. Leader supplies a fresh attempt and adjudicates later source calls by ID."""
-    if (build != "0.179.0-alpha.5.1" or type(read_tokens) is not int or read_tokens <= 0
-            or not all(isinstance(s, str) and s.strip() for s in (model, effort, parent, handle))
-            or parent == handle or not re.fullmatch(r"/root/[a-z0-9_]+", agent_path)
-            or not re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(prompt))):
-        raise ValueError("unsupported native rehearsal profile")
-    body = _read(prompt)
-    if not body or _hash(body) != digest:
-        raise ValueError("native prompt mismatch")
-    expected = [(f"shasum -a 256 {prompt}", 256, f"{digest}  {prompt}\n".encode()),
-                (f"cat {prompt}", read_tokens, body)]
-    raw = _read(stream)
-    events = iter(_native_events(raw))
-
-    def take(kind):
-        actual, payload = next(events)
-        if actual != kind:
-            raise ValueError("unexpected native event order")
-        return payload
-
-    ids = []
-    try:
-        meta = take("session_meta")
-        spawn = meta["source"]["subagent"]["thread_spawn"]
-        start = take("task_started")
-        context = take("turn_context")
-        turn = context["turn_id"]
-        if (meta["id"] != handle or meta["cli_version"] != build or spawn["depth"] != 1
-                or spawn["parent_thread_id"] != parent or spawn["agent_path"] != agent_path
-                or not isinstance(turn, str) or not turn or start["turn_id"] != turn
-                or context["model"] != model or context["effort"] != effort):
-            raise ValueError("unbound native session")
-        for index in range(2 + len(approved_calls)):
-            call = take("custom_tool_call")
-            reply = take("custom_tool_call_output")
-            key, command = call["call_id"], call["input"]
-            if (not isinstance(key, str) or not key or key in ids or reply["call_id"] != key
-                    or call["status"] != "completed" or call["name"] != "exec"
-                    or not isinstance(command, str) or not command.strip()):
-                raise ValueError("invalid native call pair")
-            ids.append(key)
-            if index < 2:
-                cmd, budget, output = expected[index]
-                literal = f"text(await tools.exec_command({{cmd:'{cmd}',max_output_tokens:{budget}}}))\n"
-                if command != literal or _native_result(reply) != output:
-                    raise ValueError("native delivery mismatch")
-            elif key != approved_calls[index - 2] or str(prompt) in command:
-                raise ValueError("unapproved native access")
-        if take("task_complete")["turn_id"] != turn or next(events, None) is not None:
-            raise ValueError("ambiguous native completion")
-    except (KeyError, TypeError, AttributeError, StopIteration) as exc:
-        raise ValueError("unsupported native stream") from exc
-    # The history control lost content despite a full record. Never admit on this evidence.
-    observation = dict(admissible=False, parent=parent, handle=handle, agent_path=agent_path, turn_id=turn,
-                       model=model, effort=effort, build=build, read_tokens=read_tokens,
-                       prompt=str(prompt), digest=digest, bytes=len(body), call_ids=ids,
-                       stream_sha256=_hash(raw))
-    _seal(destination, observation)
-    return observation
