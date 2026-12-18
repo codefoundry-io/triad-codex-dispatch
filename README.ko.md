@@ -253,6 +253,14 @@ class, route에서 identity를 추론하지 않습니다.
 - `codex plugin add --json`은 marketplace `authPolicy`를 표시할 수 있지만, 이
   플러그인은 CLI OAuth/login을 수행하지 않습니다.
 
+### 0.2.567 업그레이드
+
+새 네이티브 Codex v2 검토는 시도마다 읽기 전용 프롬프트 파일 하나를 가리킵니다.
+배정된 호출을 그대로 전달하고 승인 응답이 와도 [확인된 입력 누락](skills/triad-cross-family-review/references/public-v2-review.md)을 기록합니다.
+이전 검토는 기존 도구로 마무리합니다. AGY 1.5.3 읽기 도구 호환성과 원본 JSON 증거 검사도 포함합니다.
+활성 바인딩과 캐시 경로를 보존하고 [업데이트 절차](docs/installation.ko.md#업데이트)에 따라
+새 bootstrap을 실행한 뒤 새 세션을 시작합니다.
+
 ### 0.2.565 업그레이드
 
 로스터 스키마 오류는 JSON 형식의 `document`와 `instance_path`를 표시합니다. 예:
@@ -640,7 +648,7 @@ Ubuntu는 Ubuntu에서 검증하며, 다른 OS 검사는 해당 호스트나 해
 maintainer는 설치 전에 clean `HEAD`의 exact archive byte를 검증할 수 있습니다:
 
 ```bash
-/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.565-final-r1'
+/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.567-final-r1'
 ```
 
 시도마다 새 output label을 사용해야 하며 verifier는 기존 directory를 거부합니다.

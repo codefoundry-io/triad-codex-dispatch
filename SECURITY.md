@@ -561,6 +561,11 @@ every selected enabled entry must explicitly approve. CLI collection checks the 
 ownership and raw stdout/stderr; native collection uses host terminal metadata
 and original final-message bytes. Never accept model-authored host receipts.
 Unexposed observations remain null, separate from observed empty sets.
+New native v2 attempts grant read access to their assigned prompt copy only
+in addition to the review scope. Treat that copy as sensitive review material
+through managed export and cleanup. Host checks of path, mode and SHA-256
+establish file identity. They cannot establish what the model saw. Known
+input loss blocks agreement even if the original reply approves.
 An available preflight version is not copied into an unexposed runtime version.
 
 The same existing raw run-log format is retained for explicitly bound v2 review

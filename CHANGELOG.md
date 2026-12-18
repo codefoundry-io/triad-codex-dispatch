@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.567 — 2026-12-18
+
+- Deliver new native v2 Codex reviews through a per-attempt read-only file.
+  The host checks the assigned copy and retains failure evidence. Known loss
+  blocks agreement even when the original verdict approves. Earlier inline
+  rounds use their pinned toolkit. CLI delivery and the dev7 pin stay unchanged.
 
 - Preserve original LF framing in AGY stdout and saved run logs; a bare CR is
   not a read-only/schema record boundary. UTF-8 capture failures retain only
