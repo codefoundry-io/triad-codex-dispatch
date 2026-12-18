@@ -151,9 +151,15 @@ exact pinned shared clauses and authoritative v2 schema. Never edit its output.
   message verbatim. The child reads that file once as a standalone raw read
   at the default output budget, then follows the prompt. It stops and reports
   any read error, clipping or missing text. Keep all hashing on the host.
-  Leave any earlier inline basis with its pinned toolkit. An observed mismatch
-  before launch stops dispatch. After launch, preserve the actual answer and
-  receipt, withhold the round and start a fresh full review.
+  Leave earlier inline bases with their pinned toolkit.
+- Compare the exposed tool and arguments with the sealed invocation, including
+  extra fields and exact decoded strings. Leave hidden values unverified.
+  Stop a detected mismatch before launch. If a mismatched call launched,
+  immediately record the mismatch and gate hold by review ID, attempt and
+  binding in both leader notes and the project checkpoint outside captured
+  and sealed files. Preserve the actual reply and receipt and seal normally.
+  On resumption honor the hold even if details are now hidden or collection
+  says `AGREED`. Use a fresh full round.
 - CLI: execute the returned argv literally, with its env and canonical target
   cwd. Redirect wrapper stdout/stderr to the returned exclusive `stdout_file`
   and `stderr_file`. Do not interpolate argv values into an unquoted shell
