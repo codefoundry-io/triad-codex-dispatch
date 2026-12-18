@@ -211,6 +211,9 @@ def test_C60_cli_create_normalizes_and_renders_phase(round_fixture, phase, capsy
     ({"agent_id": "sibling"}, None), ({"attempt": True}, None), ({"attempt": 2}, None),
     ({"attempt": 1.0}, None), ({"path": "other"}, None), ({"reason": "typo"}, None),
     ({"kind": "native-input-failur"}, None), ({"extra": True}, None),
+    ({"kind": "typo", "path": "source.py"}, None),
+    ({"kind": "typo", "reason": "context"}, None),
+    ({"kind": "source-read", "path": "source.py", "reason": "context"}, "COMPLETE"),
     ("missing-kind", None), ("unexposed", "COMPLETE"), ("free-form", "COMPLETE"),
 ])
 def test_native_read_evidence_binds_reported_loss(round_fixture, change, expected):
@@ -228,7 +231,10 @@ def test_native_read_evidence_binds_reported_loss(round_fixture, change, expecte
                 "observations": ["read", {"path": "source.py", "reason": "context"}]}
     if change == "unexposed":
         evidence.update(exposure="unexposed", observations=None)
-    elif change != "free-form":
+    elif change == "free-form":
+        evidence["observations"].append({"attempt": 1, "agent_id": "native-child-codex",
+                                         "path": "source.py", "reason": "context"})
+    else:
         evidence["observations"].append(report)
     reads = receipt.with_name("observed.json")
     reads.write_text(json.dumps(evidence))
@@ -242,6 +248,7 @@ def test_native_read_evidence_binds_reported_loss(round_fixture, change, expecte
         assert rc == 0
         assert mod.collect(Path(basis["basis_file"]))["legs"]["codex"]["state"] == expected
         assert Path(item["result_file"]).read_bytes() == result.read_bytes()
+        assert json.loads(Path(item["read_evidence_file"]).read_text()) == evidence
         assert json.loads(Path(item["receipt_file"]).read_text())["native_host"] == json.loads(receipt.read_text())
 
 

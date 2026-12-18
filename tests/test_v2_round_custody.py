@@ -181,3 +181,17 @@ def test_prior_input_loss_withholds_agreement_after_diagnosed_retry(round_fixtur
     result = mod.collect(file)
     assert result["status"] == "INCOMPLETE"
     assert result["legs"]["codex"]["state"] == "INVALID"
+
+
+def test_third_native_attempt_refuses_lost_first_input(round_fixture):
+    fixture = round_fixture()
+    mod, basis, root, *_ = fixture
+    file = Path(basis["basis_file"])
+    first = start(fixture, "codex")
+    assert finish(fixture, first, failed=True)["state"] == "FAILED_TO_RUN"
+    second = mod.allocate_attempt(file, "codex", diagnosis="confirmed outage")
+    Path(first["input_file"]).unlink()
+    assert finish(fixture, second, failed=True)["state"] == "FAILED_TO_RUN"
+    with pytest.raises(ValueError, match="native input lost"):
+        mod.allocate_attempt(file, "codex", diagnosis="continued outage")
+    assert not (root / "results/codex/attempt-3").exists()

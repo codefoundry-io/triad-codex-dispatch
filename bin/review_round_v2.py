@@ -328,9 +328,12 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
     adapter = basis["adapters"][name]
     number = len(attempts) + 1
     if attempts:
-        previous = _allocation(basis, name, attempts[-1])
-        if adapter["family"] == "codex" and not _input_valid(previous):
-            raise ValueError("native input lost; full new review required")
+        native = adapter["family"] == "codex"
+        history = attempts if native else attempts[-1:]
+        for folder in history:
+            previous = _allocation(basis, name, folder)
+            if native and not _input_valid(previous):
+                raise ValueError("native input lost; full new review required")
         terminal = _terminal(previous)
         if (terminal["state"] != "FAILED_TO_RUN" or not isinstance(diagnosis, str) or not diagnosis.strip()):
             raise ValueError("only diagnosed failed-to-run attempts permit same-basis retry")
@@ -378,18 +381,21 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
 
 def _reported_input_failure(item: dict, receipt: dict, reads: dict) -> bool:
     fields = {"agent_id", "attempt", "path", "reason"}
+    reasons = ("acquisition-failed", "clipped", "mismatch", "forbidden-access", "loss-reported")
     reported = False
     for entry in reads["observations"] or ():
         if not isinstance(entry, dict):
             continue
         reserved = entry.get("kind") == "native-input-failure"
-        if not reserved and (receipt["observation_source"] != "native-host" or not fields.issubset(entry)):
+        resembles_failure = (receipt["observation_source"] == "native-host" and fields.issubset(entry)
+                             and (entry["path"] == item["input_file"] or entry["reason"] in reasons))
+        if not reserved and not resembles_failure:
             continue
         if (not reserved or set(entry) != fields | {"kind"}
                 or receipt["observation_source"] != "native-host"
                 or type(entry["attempt"]) is not int or entry["attempt"] != item["binding"]["attempt"]
                 or entry["agent_id"] != receipt["provider_reference"] or entry["path"] != item["input_file"]
-                or entry["reason"] not in ("acquisition-failed", "clipped", "mismatch", "forbidden-access", "loss-reported")):
+                or entry["reason"] not in reasons):
             raise ValueError("invalid native input failure observation")
         reported = True
     return reported
