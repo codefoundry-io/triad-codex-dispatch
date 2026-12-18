@@ -34,6 +34,9 @@ including informational entries; any nonempty roster is valid regardless of
 family count. Use the request's review_kind for plan versus code purpose and
 retain current evidence through the existing export/cleanup lifecycle. Candidate
 schema presence alone does not select v2 or adopt a revision tag.
+For new native v2 attempts, submit the allocated short message verbatim.
+Use the public v2 procedure to record observed delivery failures. Keep old
+inline rounds on their retained toolkit.
 
 For formal review, record `personal-google` or `gemini-enterprise` before any
 family starts. Personal Google Sign-In requires AGY. Gemini Enterprise OAuth

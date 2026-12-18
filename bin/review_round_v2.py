@@ -219,8 +219,37 @@ def _prompt(basis: dict, binding: dict, adapter: dict) -> str:
         review_kind=request["review_kind"], review_date=basis["review_date"])
 
 
-def _invocation(binding: dict, adapter: dict, folder: Path, prompt: str, *, runtime_context=None) -> dict:
+def _input_path(folder: Path) -> Path:
+    return folder.parents[2] / "inputs" / folder.parent.name / folder.name / "prompt.md"
+
+
+def _create_input(path: Path, raw: bytes) -> None:
+    for directory in (path.parents[2], path.parents[1], path.parent):
+        directory.mkdir(exist_ok=True)
+        lifecycle._canonical_directory(directory, "native input directory")
+    lifecycle._write_new(path, raw)
+    path.chmod(0o400, follow_symlinks=False)
+
+
+def _input_valid(item: dict) -> bool:
+    path = _input_path(Path(item["folder"]))
+    try:
+        status = path.lstat()
+        return (item["input_file"] == str(path) and status.st_nlink == 1
+                and not status.st_mode & 0o222 and status.st_mode & 0o400 != 0
+                and _hash(_read(path)) == item["input_sha256"] == item["files"][item["prompt_file"]])
+    except (OSError, lifecycle.RoundIntegrityError):
+        return False
+
+
+def _invocation(binding: dict, adapter: dict, folder: Path, _prompt: str | None = None, *, runtime_context=None) -> dict:
     if adapter["family"] == "codex":
+        prompt = (
+            "Before review, make one standalone raw read at the default tool budget of your assigned "
+            f"prompt file (JSON path) {json.dumps(str(_input_path(folder)))}. "
+            "No digest call, budget override, split read or reread. If acquisition fails or you discover "
+            "clipping or missing text, stop and report it immediately. Otherwise follow the file's instructions."
+        )
         return {"tool": "collaboration.spawn_agent", "arguments": {
             "task_name": "review_" + _hash((binding["review_id"] + ":" + binding["leg_name"]).encode())[:12] + "_" + str(binding["attempt"]),
             "fork_turns": "none", "model": adapter["model"],
@@ -287,7 +316,7 @@ def _allocation(basis: dict, name: str, path: Path) -> dict:
     _check_files(item["files"])
     if basis.get("runtime_context") is not None:
         expected = _invocation(item["binding"], item["adapter"], path,
-                               _read(path / "prompt.md").decode(), runtime_context=basis["runtime_context"])
+                               runtime_context=basis["runtime_context"])
         if item["invocation"] != expected:
             raise ValueError("allocated invocation differs from retained runtime")
     return item
@@ -299,7 +328,12 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
     adapter = basis["adapters"][name]
     number = len(attempts) + 1
     if attempts:
-        previous = _allocation(basis, name, attempts[-1])
+        native = adapter["family"] == "codex"
+        history = attempts if native else attempts[-1:]
+        for folder in history:
+            previous = _allocation(basis, name, folder)
+            if native and not _input_valid(previous):
+                raise ValueError("native input lost; full new review required")
         terminal = _terminal(previous)
         if (terminal["state"] != "FAILED_TO_RUN" or not isinstance(diagnosis, str) or not diagnosis.strip()):
             raise ValueError("only diagnosed failed-to-run attempts permit same-basis retry")
@@ -315,7 +349,7 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
         if _controls(adapter) != _controls(basis["adapters"][name]):
             raise ValueError("launch controls changed; every entry requires a new basis")
     binding = _binding(basis, name, number)
-    prompt = _prompt(basis, binding, adapter)
+    raw = _prompt(basis, binding, adapter).encode("utf-8")
     parent = Path(basis["root"]) / "results" / name
     parent.mkdir(exist_ok=True)
     lifecycle._canonical_directory(parent, "v2 entry custody")
@@ -324,21 +358,50 @@ def allocate_attempt(basis_file: Path, name: str, *, diagnosis: str | None = Non
         folder.mkdir()
     except FileExistsError:
         raise ValueError("v2 attempt already allocated") from None
-    lifecycle._write_new(folder / "prompt.md", prompt.encode("utf-8"))
+    lifecycle._write_new(folder / "prompt.md", raw)
+    digest = _hash(raw)
     item = {"binding": binding, "folder": str(folder), "adapter": adapter, "diagnosis": diagnosis,
             "prompt_file": str(folder / "prompt.md"), "result_file": str(folder / "result.json"),
             "read_evidence_file": str(folder / "read-evidence.json"),
             "receipt_file": str(folder / "provider-receipt.json"),
-            "invocation": _invocation(binding, adapter, folder, prompt, runtime_context=basis.get("runtime_context")),
-            "files": {str(folder / "prompt.md"): _hash(prompt.encode("utf-8")),
+            "invocation": _invocation(binding, adapter, folder, runtime_context=basis.get("runtime_context")),
+            "files": {str(folder / "prompt.md"): digest,
                       **_adapter_files({name: adapter})}}
+    if adapter["family"] == "codex":
+        assigned = _input_path(folder)
+        _create_input(assigned, raw)
+        item.update(input_file=str(assigned), input_sha256=digest)
     _load_basis(basis_file)
     _seal(folder / "allocation.json", item)
     lifecycle._refresh_lifecycle_activity(Path(basis["request"]["prepared_dir"]))
+    if adapter["family"] == "codex" and not _input_valid(item):
+        raise ValueError("native input unavailable or changed before handoff")
     return item
 
 
-def _observations(item: dict, receipt: dict, reads: dict, raw: bytes) -> tuple[str, dict | None]:
+def _reported_input_failure(item: dict, receipt: dict, reads: dict) -> bool:
+    fields = {"agent_id", "attempt", "path", "reason"}
+    reasons = ("acquisition-failed", "clipped", "mismatch", "forbidden-access", "loss-reported")
+    reported = False
+    for entry in reads["observations"] or ():
+        if not isinstance(entry, dict):
+            continue
+        reserved = entry.get("kind") == "native-input-failure"
+        resembles_failure = (receipt["observation_source"] == "native-host" and fields.issubset(entry)
+                             and (entry["path"] == item["input_file"] or entry["reason"] in reasons))
+        if not reserved and not resembles_failure:
+            continue
+        if (not reserved or set(entry) != fields | {"kind"}
+                or receipt["observation_source"] != "native-host"
+                or type(entry["attempt"]) is not int or entry["attempt"] != item["binding"]["attempt"]
+                or entry["agent_id"] != receipt["provider_reference"] or entry["path"] != item["input_file"]
+                or entry["reason"] not in reasons):
+            raise ValueError("invalid native input failure observation")
+        reported = True
+    return reported
+
+
+def _observations(item: dict, receipt: dict, reads: dict, raw: bytes, *, input_valid: bool | None) -> tuple[str, dict | None]:
     binding, adapter = item["binding"], item["adapter"]
     if (not isinstance(receipt, dict) or receipt.get("review_binding") != binding
             or not isinstance(reads, dict) or reads.get("review_binding") != binding):
@@ -374,6 +437,10 @@ def _observations(item: dict, receipt: dict, reads: dict, raw: bytes) -> tuple[s
             or any(type(receipt.get(key)) is not int for key in ("exit_code", "vendor_exit_code"))
             or any(not isinstance(receipt.get(key), str) for key in ("stdout", "stderr", "classification"))):
         raise ValueError("terminal host observation is required")
+    if adapter["family"] == "codex" and type(input_valid) is not bool:
+        raise ValueError("missing native input check")
+    if _reported_input_failure(item, receipt, reads) or input_valid is False:
+        return "INVALID", None
     failed = receipt["exit_code"] != 0 or receipt["vendor_exit_code"] != 0 or receipt["classification"] != "ok"
     if failed:
         # An event/containment refusal is not a failed-to-run review. Retain it,
@@ -401,7 +468,7 @@ def _terminal(item: dict) -> dict:
     _check_files(terminal["files"])
     state, verdict = _observations(item, _json(_read(Path(item["receipt_file"]))),
                                    _json(_read(Path(item["read_evidence_file"]))),
-                                   _read(Path(item["result_file"])))
+                                   _read(Path(item["result_file"])), input_valid=terminal.get("input_valid"))
     if state != terminal["state"] or verdict != terminal["verdict"]:
         raise ValueError("terminal record differs from its evidence")
     return terminal
@@ -414,7 +481,8 @@ def record_attempt(basis_file: Path, name: str, *, receipt: dict,
     if not attempts:
         raise ValueError("entry has no allocated invocation")
     item = _allocation(basis, name, attempts[-1])
-    state, verdict = _observations(item, receipt, read_evidence, raw_verdict)
+    input_valid = _input_valid(item) if item["adapter"]["family"] == "codex" else None
+    state, verdict = _observations(item, receipt, read_evidence, raw_verdict, input_valid=input_valid)
     observed = {str(path): _hash(raw) for path, raw in (host_files or {}).items()}
     _check_files(observed)
     files = {item["result_file"]: raw_verdict, item["read_evidence_file"]: _bytes(read_evidence),
@@ -423,6 +491,8 @@ def record_attempt(basis_file: Path, name: str, *, receipt: dict,
         lifecycle._write_new(Path(path), raw)
     terminal = {"binding": item["binding"], "state": state, "verdict": verdict,
                 "files": {**observed, **{path: _hash(raw) for path, raw in files.items()}}}
+    if input_valid is not None:
+        terminal["input_valid"] = input_valid
     _load_basis(basis_file)
     _seal(attempts[-1] / "terminal.json", terminal)
     lifecycle._refresh_lifecycle_activity(Path(basis["request"]["prepared_dir"]))
@@ -543,11 +613,16 @@ def collect(basis_file: Path) -> dict:
     for name in basis["enabled"]:
         attempts = _attempts(basis, name)
         terminal = None
+        input_lost = False
         for folder in attempts:
             item = _allocation(basis, name, folder)
+            if item["adapter"]["family"] == "codex" and not _input_valid(item):
+                input_lost = True
             terminal = _terminal(item) if (folder / "terminal.json").exists() else None
             if folder != attempts[-1] and (terminal is None or terminal["state"] != "FAILED_TO_RUN"):
                 raise ValueError("retry history requires every prior failed-to-run terminal")
+        if input_lost:
+            terminal = {"state": "INVALID"}
         if terminal is None or terminal["state"] != "COMPLETE":
             missing.append(name)
             legs[name] = {"state": terminal["state"] if terminal else "MISSING"}

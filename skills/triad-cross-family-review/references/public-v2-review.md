@@ -145,6 +145,21 @@ exact pinned shared clauses and authoritative v2 schema. Never edit its output.
   wall-clock enforcement. A fresh conversation does not demonstrate disabled
   memory or isolation from inherited host instructions. Record the actual route
   limits; do not change global memory settings to claim independent review.
+  New native allocations use `input_file` to point to one read-only
+  `inputs/NAME/attempt-N/prompt.md`. Only the assigned copy adds read access.
+  The host checks its path, mode and SHA-256 before handoff. Pass the short
+  message verbatim. The child reads that file once as a standalone raw read
+  at the default output budget, then follows the prompt. It stops and reports
+  any read error, clipping or missing text. Keep all hashing on the host.
+  Leave earlier inline bases with their pinned toolkit.
+- Compare the exposed tool and arguments with the sealed invocation, including
+  extra fields and exact decoded strings. Leave hidden values unverified.
+  Stop a detected mismatch before launch. If a mismatched call launched,
+  immediately record the mismatch and gate hold by review ID, attempt and
+  binding in both leader notes and the project checkpoint outside captured
+  and sealed files. Preserve the actual reply and receipt and seal normally.
+  On resumption honor the hold even if details are now hidden or collection
+  says `AGREED`. Use a fresh full round.
 - CLI: execute the returned argv literally, with its env and canonical target
   cwd. Redirect wrapper stdout/stderr to the returned exclusive `stdout_file`
   and `stderr_file`. Do not interpolate argv values into an unquoted shell
@@ -210,6 +225,23 @@ The CLI/native record commands optionally accept `--read-evidence PATH` with
 `{"review_binding":{...},"exposure":"observed","observations":[...]}` from an
 actual host observation. Omission records `exposure:"unexposed", observations:null`,
 distinct from an observed empty list. B does not activate dormant hooks to fill it.
+
+For an observed native delivery failure, submit `--read-evidence PATH` with
+the six-field `review_binding`, `exposure:"observed"` and an `observations`
+array containing this entry, using the actual attempt, accepted agent handle
+and assigned path even for forbidden access.
+
+```json
+{"kind":"native-input-failure","attempt":1,"agent_id":"/root/example","path":"/round/inputs/NAME/attempt-1/prompt.md","reason":"clipped"}
+```
+
+Use `acquisition-failed`, `clipped`, `mismatch`, `forbidden-access` or
+`loss-reported`. Preserve the reply and terminal receipt even alongside a
+positive verdict. Confirm the recorded state is `INVALID`. Withhold the round
+even if a conflicting state appears. Code rechecks the copy at recording and
+collection. It cannot prove exact model receipt. After clipping, move long
+background detail into the bound TASK or EVIDENCE, keep full scope and run
+a fresh round. Same-basis retry remains for diagnosed pure `FAILED_TO_RUN`.
 
 V2 wrapper success and failure retain the existing raw run-log format under the
 attempt's log root. A success log is review custody, not a repair request. Only

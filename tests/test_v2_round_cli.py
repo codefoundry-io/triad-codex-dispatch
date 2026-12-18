@@ -203,3 +203,70 @@ def test_C60_cli_create_normalizes_and_renders_phase(round_fixture, phase, capsy
     item = mod.allocate_attempt(Path(basis["basis_file"]), "codex")
     metadata = json.loads(Path(item["prompt_file"]).read_text().splitlines()[0].split(": ", 1)[1])
     assert metadata["review_kind"] == expected
+
+
+@pytest.mark.parametrize("change,expected", [
+    *[({"reason": reason}, "INVALID") for reason in
+      ("acquisition-failed", "clipped", "mismatch", "forbidden-access", "loss-reported")],
+    ({"agent_id": "sibling"}, None), ({"attempt": True}, None), ({"attempt": 2}, None),
+    ({"attempt": 1.0}, None), ({"path": "other"}, None), ({"reason": "typo"}, None),
+    ({"kind": "native-input-failur"}, None), ({"extra": True}, None),
+    ({"kind": "typo", "path": "source.py"}, None),
+    ({"kind": "typo", "reason": "context"}, None),
+    ({"kind": "source-read", "path": "source.py", "reason": "context"}, "COMPLETE"),
+    ("missing-kind", None), ("unexposed", "COMPLETE"), ("free-form", "COMPLETE"),
+])
+def test_native_read_evidence_binds_reported_loss(round_fixture, change, expected):
+    fixture = round_fixture()
+    mod, basis, root, *_ = fixture
+    item = start(fixture, "codex")
+    receipt, result = native_files(item)
+    report = {"kind": "native-input-failure", "attempt": 1, "agent_id": "native-child-codex",
+              "path": str(root / "inputs/codex/attempt-1/prompt.md"), "reason": "clipped"}
+    if change == "missing-kind":
+        del report["kind"]
+    elif isinstance(change, dict):
+        report.update(change)
+    evidence = {"review_binding": item["binding"], "exposure": "observed",
+                "observations": ["read", {"path": "source.py", "reason": "context"}]}
+    if change == "unexposed":
+        evidence.update(exposure="unexposed", observations=None)
+    elif change == "free-form":
+        evidence["observations"].append({"attempt": 1, "agent_id": "native-child-codex",
+                                         "path": "source.py", "reason": "context"})
+    else:
+        evidence["observations"].append(report)
+    reads = receipt.with_name("observed.json")
+    reads.write_text(json.dumps(evidence))
+    rc = review_round.main(["v2-record-native", "--basis", basis["basis_file"], "--leg", "codex",
+                            "--host-receipt", str(receipt), "--result-file", str(result),
+                            "--read-evidence", str(reads)])
+    if expected is None:
+        assert rc != 0
+        assert not Path(item["result_file"]).exists()
+    else:
+        assert rc == 0
+        assert mod.collect(Path(basis["basis_file"]))["legs"]["codex"]["state"] == expected
+        assert Path(item["result_file"]).read_bytes() == result.read_bytes()
+        assert json.loads(Path(item["read_evidence_file"]).read_text()) == evidence
+        assert json.loads(Path(item["receipt_file"]).read_text())["native_host"] == json.loads(receipt.read_text())
+
+
+@pytest.mark.parametrize("kind", ["native-input-failure", "cli-file-read"])
+def test_cli_native_failure_kind_is_reserved_but_other_reports_are_allowed(round_fixture, kind):
+    fixture = round_fixture()
+    _, basis, *_ = fixture
+    item = start(fixture, "claude")
+    log, _ = cli_files(item, basis)
+    reads = Path(item["folder"]) / "observed.json"
+    entry = {"kind": kind, "agent_id": "cli", "attempt": 1, "path": "source.py", "reason": "context"}
+    reads.write_text(json.dumps({"review_binding": item["binding"], "exposure": "observed",
+                                 "observations": [entry]}))
+    rc = review_round.main(["v2-record-cli", "--basis", basis["basis_file"], "--leg", "claude",
+                            "--run-log", str(log), "--read-evidence", str(reads)])
+    if kind == "native-input-failure":
+        assert rc != 0
+        assert not Path(item["result_file"]).exists()
+    else:
+        assert rc == 0
+        assert json.loads(Path(item["read_evidence_file"]).read_text())["observations"] == [entry]

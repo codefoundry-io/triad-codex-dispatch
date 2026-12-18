@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib
 import importlib.util
 import json
@@ -180,7 +181,12 @@ def test_all_n_entries_and_resolved_invocations_are_bound_before_inference(round
             assert invocation["tool"] == "collaboration.spawn_agent"
             assert invocation["arguments"]["fork_turns"] == "none"
             assert invocation["arguments"]["model"] == basis["adapters"][item["binding"]["leg_name"]]["model"]
+            assert invocation["arguments"]["reasoning_effort"] == item["adapter"]["effort"]
+            assert invocation["arguments"]["task_name"].endswith("_1")
+            assert "Prior finding and rebuttal" not in invocation["arguments"]["message"]
         else:
+            assert "input_file" not in item
+            assert invocation["argv"][invocation["argv"].index("--prompt-file") + 1] == item["prompt_file"]
             assert "--expected-leg-name" in invocation["argv"]
             assert "--expected-attempt" in invocation["argv"]
             assert str(root / "results" / item["binding"]["leg_name"]) in invocation["env"]["TRIAD_DISPATCH_LOG_DIR"]
@@ -289,6 +295,8 @@ def test_same_basis_failed_entry_only_retry_preserves_completed_siblings(round_f
         finish(round_fixture, alloc, failed=name == "trial")
         original[name] = Path(alloc["result_file"]).read_bytes() if name != "trial" else None
     second = mod.allocate_attempt(Path(basis["basis_file"]), "trial", diagnosis="transient provider refusal verified")
+    assert Path(second["input_file"]) == root / "inputs/trial/attempt-2/prompt.md"
+    assert (root / "inputs/trial/attempt-1/prompt.md").is_file()
     assert second["binding"]["attempt"] == 2
     assert second["binding"]["content_digest"] == basis["content_digest"]
     finish(round_fixture, second)
@@ -379,6 +387,8 @@ def test_C60_failed_to_run_retry_preserves_phase(round_fixture, phase):
         finish(fixture, start(fixture, name), failed=name == "trial")
     original = {str(path): path.read_bytes() for path in (root / "results").rglob("*") if path.is_file()}
     second = mod.allocate_attempt(Path(basis["basis_file"]), "trial", diagnosis="transient failure diagnosed")
+    assert Path(second["input_file"]) == root / "inputs/trial/attempt-2/prompt.md"
+    assert (root / "inputs/trial/attempt-1/prompt.md").is_file()
     assert second["binding"]["attempt"] == 2
     assert second["binding"]["content_digest"] == basis["content_digest"]
     metadata = json.loads(Path(second["prompt_file"]).read_text().splitlines()[0].split(": ", 1)[1])
@@ -423,3 +433,33 @@ def test_C60_phase_alone_changes_digest_and_default_normalizes(round_fixture, mo
         return result
     assert other_inputs(plan) == other_inputs(code) == other_inputs(explicit)
     assert len({plan["content_digest"], code["content_digest"], explicit["content_digest"]}) == 3
+
+
+def test_native_copy_preserves_rendered_bytes_through_export(round_fixture, monkeypatch, tmp_path):
+    fixture = round_fixture()
+    mod, basis, root, *_ = fixture
+    prompt = "  검토\t\n\n  trailing space  \n"
+    monkeypatch.setattr(mod, "render_prompt", lambda **kwargs: prompt)
+    item = start(fixture, "codex")
+    relative = Path("inputs/codex/attempt-1/prompt.md")
+    assigned = root / relative
+    assert item["input_file"] == str(assigned)
+    assert item["input_sha256"] == hashlib.sha256(prompt.encode()).hexdigest()
+    assert assigned.read_bytes() == Path(item["prompt_file"]).read_bytes() == prompt.encode()
+    assert not assigned.stat().st_mode & 0o222
+    assert json.dumps(str(assigned)) in item["invocation"]["arguments"]["message"]
+    retained = tmp_path.resolve() / "retained"
+    review_round.export_review_workspace("v2-fixture", root, retained, temp_root=tmp_path.resolve())
+    assert review_round.cleanup_review_workspace("v2-fixture", root, temp_root=tmp_path.resolve()).removed
+    assert (retained / "artifacts" / relative).read_bytes() == prompt.encode()
+
+
+def test_earlier_native_toolkit_refuses_new_allocation(round_fixture, monkeypatch):
+    mod = implementation()
+    toolkit = mod._toolkit
+    with monkeypatch.context() as earlier:
+        earlier.setattr(mod, "_toolkit", lambda: {**toolkit(), "bin/review_round_v2.py": "0" * 64})
+        fixture = round_fixture()
+    with pytest.raises(ValueError, match="toolkit"):
+        start(fixture, "codex")
+    assert not (fixture[2] / "inputs").exists()

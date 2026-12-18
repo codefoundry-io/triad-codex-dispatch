@@ -273,6 +273,15 @@ enforces it (summarized under [Security](#security) below).
 - `codex plugin add --json` reports marketplace `authPolicy`; this plugin still
   does not perform CLI OAuth/login.
 
+### Upgrading to 0.2.567
+
+New native v2 Codex reviews use a short reference to one read-only prompt.
+Pass the exact invocation and [record known input loss](skills/triad-cross-family-review/references/public-v2-review.md)
+even if the verdict approves. Continue earlier rounds on their retained toolkit.
+Includes AGY 1.5.3 read-tool compatibility and original JSON evidence checks.
+Follow the [update procedure](docs/installation.md#update), run the new bootstrap
+and start a fresh session. Keep active bindings and their cache paths.
+
 ### Upgrading to 0.2.565
 
 Roster schema refusals now include `document` and `instance_path` as JSON, for example
@@ -678,7 +687,7 @@ an additional release gate.
 Maintainers can verify exact clean-HEAD archive bytes before installation:
 
 ```bash
-/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.565-final-r1'
+/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.567-final-r1'
 ```
 
 Use a new output label for every attempt; the verifier refuses an existing
