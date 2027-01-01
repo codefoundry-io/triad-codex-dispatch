@@ -15,7 +15,7 @@
 - Owner requested source implementation after the exec/native distinction; no old-version fallbacks or global settings/auth changes.
 - Source branch `codex/issue39-review-context`, based on host main `a62e4a5`; library main `01d9a62` fetched before design.
 - Project leader edits source skill/tests/configuration; dedicated fresh Sol/high executor owns behavior observation. This project override restricts SDD implementation ownership to the leader; independent planning and combined task review remain delegated.
-- Later owner direction: use Haiku or Luna for remaining verification because of cost. Preserve already-started results; final checks use fresh Luna and do not claim the fixed Sol-executor or multi-family formal profile.
+- Use Haiku or Luna for exploratory tests such as token measurements. The project's implementation roles, dedicated skill executor and formal review requirements still apply. Test models do not change production routing.
 - Preserve owner-held untracked files. Do not inspect their contents. No vendored payload, schema identity, version, release or installation change.
 - Estimate: 130 production lines added, 20 removed; novel core under 150 lines across five existing modules. Tests/docs counted separately.
 
@@ -35,9 +35,10 @@
 
 - [x] Write failing tests; dedicated fresh executor observes 18 intended failures against canonical source, with unchanged fingerprints.
 - [x] Implement smallest code and skill change, keeping legacy/raw controls unchanged.
-- [x] Run focused/full tests, validators and distribution contract checks; source-skill request/dispatch characterization plus unchanged control case. Record the owner-selected Luna exception and custody limits below.
+- [x] Run the initial regressions, validators and distribution contract checks. Record the separate exploratory checks below.
+- [ ] Verify the corrected source with a fresh dedicated Sol/high executor, including the full regression suite, skill validators and distribution contract checks.
 - [x] Independent Sol/high combined specification/quality review; reproduce findings and fix within scope.
-- [x] Final owner-selected Luna review; record multi-family formal admission as unrun.
+- [ ] Complete the project's independent formal review on one unchanged basis and record its outcome separately.
 - [x] Commit exact task files; report source verification and runtime/release limits in the separate host candidate PR.
 
 ## Verification commands
@@ -57,7 +58,7 @@ Live native memory/profile activation and service token/quality impact are separ
 - Independent task review identified managed-policy qualification, native role recheck after resume/retry,
   preflight override scrubbing and Python surrogate normalization. The two code regressions failed before correction
   (two failed, five passed) and passed afterward. No parent environment or credential selector was changed.
-- After the owner's cost instruction, fresh Luna checked the final candidate: **297 passed in 92.03 seconds** across
+- A supplementary Luna run checked the candidate: **297 passed in 92.03 seconds** across
   the 12 affected complete test modules (v2 isolation/adapters/prompts/context/runtime, Claude selection/agent/wrapper,
   adapter-wrapper bridge, child environment, shared runtime and distribution contract). All four validators and
   both repository diff checks passed. The prior full suite was not rerun; its one failed contract is in this passing set.
@@ -70,9 +71,9 @@ Live native memory/profile activation and service token/quality impact are separ
   generated-asset checks and diff checks passed. The library specification is independently reviewed in PR #40.
 - Host: macOS arm64, Python 3.12.13, pytest 9.0.3. No native Ubuntu result is claimed here. No real provider inference,
   native profile activation, token reduction, installed-plugin exposure, new release or deployment was performed.
-- No multi-family gate is claimed after the owner selected Luna. The host's guarded fingerprint also reads nonignored
-  untracked files outside the review exclusions; owner-held excluded contents were not read to force that gate.
-  No ignore-rule mutation, cleanup or alternate checkout was used to hide existing work.
+- The initial work mistakenly treated the exploratory test preference as an exception to the review process.
+  The original Sol/high reviewer subsequently rechecked all four fixes at `5df916a` and found no further defect.
+  That source review and the supplementary test run carry no formal admission credit.
 
 Evidence is retained in the owner's workspace `_runs/issue39-red-report.md`, `_runs/issue39-green-report.md`,
 `_runs/issue39-fix-red.txt` and `_runs/issue39-luna-report.md` with their command logs and receipts.
