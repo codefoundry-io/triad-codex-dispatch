@@ -9,8 +9,8 @@ Resolve one runtime before either route: installed operation follows
 [consumer selection](references/shared-runtime.md); source-SOT uses its isolated direct-source toolkit.
 
 Explicit owner/project selection of **public v2** uses [the v2 procedure](references/public-v2-review.md)
-for named rosters, producer/render/collector commands, host evidence and same-basis
-retry. Every enabled entry participates, including informational entries; never
+for named rosters, [review context controls](references/review-context.md), producer/render/collector commands,
+host evidence and same-basis retry. Every enabled entry participates, including informational entries; never
 convert v2 results to legacy. Candidate presence changes no revision or existing gate.
 Public v2 binds the owner's standing [review-web authorization](references/review-web.md) to every new round. Legacy below retains explicit per-round authorization. Raw [investigations](references/leg-contracts.md#authorized-agy-web-investigation) remain available. For AGY 1.5.3, read [native tool availability](references/leg-contracts.md#agy-native-tool-availability) before preparing a round.
 

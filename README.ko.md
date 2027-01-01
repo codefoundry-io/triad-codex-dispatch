@@ -1,5 +1,11 @@
 # triad-codex-dispatch
 
+소스 후보: public v2는 공통 검토 지침을 라운드에 묶고 각 경로의 메모리·지침 제어 상태를
+기록합니다. native Codex는 현재 도구 목록에 노출된 메모리 비활성 리뷰어를 선택할 수 있지만,
+새 대화가 부모 지침 상속을 없애지는 않습니다. Claude v2의 제외 설정은 자식 프로세스에만
+적용합니다. [설정과 검증 한계](skills/triad-cross-family-review/references/review-context.md)를
+확인하세요. 이 소스 변경은 설치된 플러그인 업데이트나 실제 제공자 문맥 격리 인증이 아닙니다.
+
 AGY 1.5.3 대응 소스는 읽기 전용 호출에서 `read_file(Path)`와 기존
 `view_file(AbsolutePath)`를 인식합니다. 실행 전 거부가 확인되지 않은 작업 관리자
 호출은 결과를 차단합니다. 기존 프로필과 최소 버전은 유지합니다. 1.5.3에서는

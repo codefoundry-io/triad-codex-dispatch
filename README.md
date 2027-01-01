@@ -2,6 +2,12 @@
 
 [한국어 README](README.ko.md)
 
+Source candidate: public v2 now binds explicit common review instructions and records route-specific
+memory/context controls. Native Codex can select a currently exposed memory-disabled reviewer role;
+fresh history does not remove inherited instructions. Claude v2 uses child-only omission controls.
+See [review context setup and limits](skills/triad-cross-family-review/references/review-context.md).
+This source change does not update an installed plugin or certify effective provider context.
+
 AGY 1.5.3 source compatibility: read-only calls recognize `read_file(Path)` as
 well as historical `view_file(AbsolutePath)`. Task-manager attempts withhold the
 answer unless a native pre-execution denial is observed. Existing profile bytes

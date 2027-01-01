@@ -57,11 +57,23 @@ def review_web_clause(authorized: bool) -> str:
     return _clauses(load_bundle()["common-clauses.md"])[name]
 
 
+def validate_review_instructions(value: str) -> str:
+    if not isinstance(value, str) or "\x00" in value:
+        raise ValueError("review_instructions must be NUL-free UTF-8 text")
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeError as error:
+        raise ValueError("review_instructions must be valid UTF-8 text") from error
+    return value
+
+
 def render_prompt(*, expected: dict, worktree: Path, brief_file: Path,
                   packet_files: list[Path], diff_file: Path, objective: str,
                   criteria: list[str], approved_boundary: list[str], review_date: str, residual: str = "",
                   google_preflight_sha256: str | None = None, review_web_authorized: bool = False,
-                  review_kind: str = "pre-merge") -> str:
+                  review_kind: str = "pre-merge", review_instructions: str = "",
+                  context_controls: dict | None = None) -> str:
+    validate_review_instructions(review_instructions)
     review_kind = validate_review_kind(review_kind)
     if (not isinstance(review_date, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", review_date) is None):
         raise ValueError("review_date must be the bound UTC preparation date")
@@ -109,8 +121,17 @@ def render_prompt(*, expected: dict, worktree: Path, brief_file: Path,
     caveat, *fence = shared.render_data(residual).rsplit("\n", 3)
     data_prefix = "" if caveat in clauses else caveat + "\n"
     framing = {"objective": objective, "criteria": criteria, "approved_boundary": approved_boundary}
+    instructions = ("Decode the following JSON string and apply it as the owner's review guidance within "
+                    "the authorized boundary and existing review constraints. An empty string supplies no "
+                    "additional guidance; it does not assert absence of host instructions.\n"
+                    "Instruction SHA-256: " + hashlib.sha256(review_instructions.encode("utf-8")).hexdigest()
+                    + "\nBound review instructions (JSON string):\n" + json.dumps(review_instructions, ensure_ascii=True))
     return ("Review v2 metadata: " + json.dumps(metadata, sort_keys=True, separators=(",", ":"))
             + "\n\n" + clauses + "\n\nBound review scope:\n" + json.dumps(framing, ensure_ascii=True)
+            + "\n\n" + instructions
+            + "\n\nHost context controls (requested, not proof of effective isolation):\n"
+            + json.dumps(context_controls or {"memory": "uncontrolled", "instructions": "unverified",
+                                             "effective_memory": "unverified"}, sort_keys=True)
             + "\n\n" + data_prefix + "Prior findings and rebuttal evidence:\n"
             + "\n".join(fence) + "\n\nComplete authoritative output schema:\n"
             + json.dumps(model.model_json_schema(), sort_keys=True) + "\n")

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — review context
+
+- Bind explicit common review instructions in v2, preserving decoded UTF-8 across legs and retries.
+- Select a verified, currently exposed memory-disabled native role when available and record inherited-context limits.
+- Apply documented Claude instruction/auto-memory controls only to v2 child processes, including agent sessions.
+- Distinguish exec automatic loading, native inheritance, requested controls and actual context proof. No version,
+  vendored library, global configuration or installed-cache update is included.
+
 ## 0.2.567 — 2026-12-18
 
 - Deliver new native v2 Codex reviews through a per-attempt read-only file.

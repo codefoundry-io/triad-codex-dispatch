@@ -16,7 +16,7 @@ from referencing import Registry
 
 import review_round as lifecycle
 import shared_runtime
-from review_prompts_v2 import load_bundle, render_prompt
+from review_prompts_v2 import load_bundle, render_prompt, validate_review_instructions
 from review_roster import resolve_roster
 from validate_v2 import BINDING_FIELDS, _json, load_contracts, validate_review_kind, validate_verdict
 from verdict_v2 import bound_verdict
@@ -139,9 +139,11 @@ def _load_basis(path: Path) -> dict:
 def create_basis(request: dict, *, root: Path) -> dict:
     required = {"review_id", "project_root", "prepared_dir", "worktree", "mode", "objective",
                 "criteria", "approved_boundary", "authentication_class", "native_capabilities"}
-    if not isinstance(request, dict) or not required <= set(request) or set(request) - required - {"prior_residual", "review_web_authorized", "review_kind", "runtime_binding"}:
+    if not isinstance(request, dict) or not required <= set(request) or set(request) - required - {"prior_residual", "review_web_authorized", "review_kind", "runtime_binding", "review_instructions"}:
         raise ValueError("invalid v2 review request fields")
+    instructions = validate_review_instructions(request.get("review_instructions", ""))
     request = _json(_bytes(request))
+    request["review_instructions"] = instructions
     runtime_context = shared_runtime.context_for_toolkit(TOOLKIT, request.get("runtime_binding"))
     request.setdefault("review_web_authorized", False)
     if type(request["review_web_authorized"]) is not bool:
@@ -216,7 +218,8 @@ def _prompt(basis: dict, binding: dict, adapter: dict) -> str:
         approved_boundary=request["approved_boundary"], residual=request.get("prior_residual", ""),
         google_preflight_sha256=adapter["preflight_sha256"],
         review_web_authorized=request.get("review_web_authorized", False),
-        review_kind=request["review_kind"], review_date=basis["review_date"])
+        review_kind=request["review_kind"], review_date=basis["review_date"],
+        review_instructions=request.get("review_instructions", ""), context_controls=adapter.get("context_controls"))
 
 
 def _input_path(folder: Path) -> Path:
@@ -253,7 +256,8 @@ def _invocation(binding: dict, adapter: dict, folder: Path, _prompt: str | None 
         return {"tool": "collaboration.spawn_agent", "arguments": {
             "task_name": "review_" + _hash((binding["review_id"] + ":" + binding["leg_name"]).encode())[:12] + "_" + str(binding["attempt"]),
             "fork_turns": "none", "model": adapter["model"],
-            "reasoning_effort": adapter["effort"], "message": prompt}}
+            "reasoning_effort": adapter["effort"], "message": prompt,
+            **({"agent_type": adapter["agent_type"]} if "agent_type" in adapter else {})}}
     route = adapter["transport_route"]
     wrapper = "antigravity_wrapper.py" if route == "agy" else route + "_wrapper.py"
     argv = ["python3", str(TOOLKIT / "bin" / wrapper), "--prompt-file", str(folder / "prompt.md"),

@@ -38,6 +38,7 @@ EFFORT_CHOICES = ("low", "medium", "high", "xhigh", "max")
 FORMAL_CLAUDE_MODEL = "opus"
 FORMAL_CLAUDE_EFFORT = "xhigh"
 FORMAL_CLAUDE_TIMEOUT = 1200
+REVIEW_CONTEXT_ENV = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
 def _claude_receipt(stdout: str) -> dict | None:
@@ -125,10 +126,13 @@ def _run_native_structured_once(
     expected_review_id: str | None = None,
     expected_family: str | None = None,
     expected_content_digest: str | None = None,
+    extra_env: dict | None = None,
 ) -> _common.RunResult:
     """Run one Claude call and validate its native structured output."""
     _common.prune_stale_run_logs("claude")
     input_kwargs = {} if stdin_text is None else {"stdin_text": stdin_text}
+    if extra_env is not None:
+        input_kwargs["extra_env"] = extra_env
     result = _common._run_once(
         "claude", cmd, cwd, timeout, classify_and_log=False, **input_kwargs
     )
@@ -445,6 +449,7 @@ def main() -> int:
             expected_review_id=args.expected_review_id,
             expected_family=args.expected_family,
             expected_content_digest=args.expected_content_digest,
+            **({"extra_env": REVIEW_CONTEXT_ENV} if v2_verdict else {}),
         )
     else:
         result = run_cli_with_retry(

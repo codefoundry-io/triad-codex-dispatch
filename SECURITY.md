@@ -27,6 +27,15 @@ boundaries continue to apply. Runtime imports never download dependencies.
 
 ## Native permission boundary
 
+Public v2 accepts an explicit `review_instructions` string from the authorized leader; it does not
+harvest operator memory or home instructions. The same decoded bytes are digest-bound across legs.
+Claude v2 scopes documented instruction/auto-memory disable variables to its child; existing
+credential scrubbing and native permissions remain. A native memory-disabled role must be verified
+against current tool exposure. Native inherited instructions, managed policy and other host context
+can remain; requested controls are not effective-context attestation. Uncontrolled AGY/Gemini or
+unexposed native controls are disclosed limits, not automatic negative verdicts. See
+[context controls](skills/triad-cross-family-review/references/review-context.md).
+
 AGY read-only calls select explicit native read/search tools with
 `excludeDefaultComponents: true` (CLI >=1.2.1). The research twin adds authorized
 web tools. Legacy/v2 preflight binds name/path/hash; missing/drifted definitions
