@@ -153,14 +153,21 @@ def _claude(block: dict, *, cwd: Path, folder: Path, web: bool = False, runtime_
         raise ValueError("invalid packaged Claude capability document")
     version_text = _probe([binary, "--version"], cwd=cwd, runtime_context=runtime_context)
     found = re.search(r"\b(\d+\.\d+\.\d+)\b", version_text)
-    if found is None or tuple(map(int, found[1].split("."))) < tuple(map(int, data["minimum_preflight_version"].split("."))):
-        raise ValueError("Claude session-only model preflight requires the supported CLI version")
+    if found is None:
+        raise ValueError("Cannot verify the Claude Code version. Check the installed CLI before retrying.")
+    minimum = data["minimum_preflight_version"]
+    if tuple(map(int, found[1].split("."))) < tuple(map(int, minimum.split("."))):
+        raise ValueError(f"Update Claude Code to {minimum} or later for session-only model preflight.")
     help_text = _probe([binary, "--help"], cwd=cwd, runtime_context=runtime_context)
     required = ("--print", "--model", "--effort", "--no-session-persistence", "--permission-mode", "--output-format")
-    if any(flag not in help_text for flag in required) or (agent is not None and "--agent" not in help_text):
-        raise ValueError("installed Claude interface lacks required review controls")
-    if web and "--allowedTools" not in help_text:
-        raise ValueError("Claude web authorization requires native --allowedTools support")
+    if agent is not None:
+        required += ("--agent",)
+    if web:
+        required += ("--allowedTools",)
+    missing = [flag for flag in required if flag not in help_text]
+    if missing:
+        raise ValueError("Update Claude Code to a release supporting the required review controls: "
+                         + ", ".join(missing))
     command = [binary, "--print", "--no-session-persistence", "--output-format", "text", "--permission-mode", "plan"]
     if agent is not None:
         command += ["--agent", agent]

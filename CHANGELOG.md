@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased — review context
+## 0.2.568 — 2027-01-01
 
 - Bind explicit common review instructions in v2, preserving decoded UTF-8 across legs and retries.
 - Select a verified, currently exposed memory-disabled native role when available and record inherited-context limits.
 - Apply documented Claude instruction/auto-memory controls only to v2 child processes, including agent sessions.
-- Distinguish exec automatic loading, native inheritance, requested controls and actual context proof. No version,
-  vendored library, global configuration or installed-cache update is included.
+- Report the required Claude Code update when preflight detects an outdated CLI or missing review options.
+- Document the difference between exec file loading and native instruction inheritance under
+  [C87](https://github.com/codefoundry-io/triad-dispatch-lib/pull/41). The bundled library stays at dev7.
+  Global configuration and reviewer defaults are unchanged.
 
 ## 0.2.567 — 2026-12-18
 

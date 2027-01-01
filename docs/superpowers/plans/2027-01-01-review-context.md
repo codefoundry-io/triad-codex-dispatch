@@ -16,7 +16,8 @@
 - Source branch `codex/issue39-review-context`, based on host main `a62e4a5`; library main `01d9a62` fetched before design.
 - Project leader edits source skill/tests/configuration; dedicated fresh Sol/high executor owns behavior observation. This project override restricts SDD implementation ownership to the leader; independent planning and combined task review remain delegated.
 - Use Haiku or Luna for exploratory tests such as token measurements. The project's implementation roles, dedicated skill executor and formal review requirements still apply. Test models do not change production routing.
-- Preserve owner-held untracked files. Do not inspect their contents. No vendored payload, schema identity, version, release or installation change.
+- Preserve owner-held untracked files. Do not inspect their contents. Keep the dev7 payload, schema identity and global configuration unchanged.
+- The release follow-up targets 0.2.568. Align the manifest, bilingual upgrade guidance and release checks. Include the C87 preflight update diagnostic, estimated at 15 additional adapter lines. Keep PR checks, formal admission, publication and installation separate.
 - Estimate: 130 production lines added, 20 removed; novel core under 150 lines across five existing modules. Tests/docs counted separately.
 
 ## Review focus
@@ -36,7 +37,7 @@
 - [x] Write failing tests; dedicated fresh executor observes 18 intended failures against canonical source, with unchanged fingerprints.
 - [x] Implement smallest code and skill change, keeping legacy/raw controls unchanged.
 - [x] Run the initial regressions, validators and distribution contract checks. Record the separate exploratory checks below.
-- [ ] Verify the corrected source with a fresh dedicated Sol/high executor, including the full regression suite, skill validators and distribution contract checks.
+- [x] Verify the corrected source at `542c03f` with a fresh dedicated Sol/high executor. The focused suite passed 23 tests. The full suite passed 2,994 with five skips. Four validators passed and all 179 fingerprints matched. The role scenario used a simulated catalog.
 - [x] Independent Sol/high combined specification/quality review; reproduce findings and fix within scope.
 - [ ] Complete the project's independent formal review on one unchanged basis and record its outcome separately.
 - [x] Commit exact task files; report source verification and runtime/release limits in the separate host candidate PR.
@@ -47,7 +48,7 @@ Run Python/tests through `/bin/zsh -lic` with escalation and an invocation-owned
 
 Library: `uv sync --locked`, `uv run --locked python spec/tools/check_authoring.py`, `uv run --locked python tools/sync_spec_assets.py --check`, `uv run --locked pytest -q`, both `git diff --check`.
 
-Live native memory/profile activation and service token/quality impact are separate unmeasured claims; tests cannot certify them.
+For 0.2.568 recheck the supported CLI floor and missing-option diagnostics, release metadata, full suite and source validators. Verify the committed archive on clean native CI runners. Live native memory/profile activation and service token/quality impact remain unmeasured.
 
 ## Verification record
 

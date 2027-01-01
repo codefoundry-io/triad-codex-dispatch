@@ -2,11 +2,9 @@
 
 [한국어 README](README.ko.md)
 
-Source candidate: public v2 now binds explicit common review instructions and records route-specific
-memory/context controls. Native Codex can select a currently exposed memory-disabled reviewer role;
-fresh history does not remove inherited instructions. Claude v2 uses child-only omission controls.
+Public v2 binds common review instructions to each round and records the context controls
+requested for each reviewer. Native Codex can inherit instructions even with fresh history.
 See [review context setup and limits](skills/triad-cross-family-review/references/review-context.md).
-This source change does not update an installed plugin or certify effective provider context.
 
 AGY 1.5.3 source compatibility: read-only calls recognize `read_file(Path)` as
 well as historical `view_file(AbsolutePath)`. Task-manager attempts withhold the
@@ -278,6 +276,15 @@ enforces it (summarized under [Security](#security) below).
   session after install or update.
 - `codex plugin add --json` reports marketplace `authPolicy`; this plugin still
   does not perform CLI OAuth/login.
+
+### Upgrading to 0.2.568
+
+Pass authorized guidance in `review_instructions`. Omitting it is equivalent to an empty string.
+Before each native launch, recheck any selected memory-disabled role. If its configuration or
+availability changes, stop and prepare a fresh round. Claude v2 applies its omission settings only
+to child processes. If preflight reports missing CLI options, update Claude Code before retrying.
+Follow the [update procedure](docs/installation.md#update) and start a fresh session.
+Keep earlier rounds on their retained toolkit. The bundled library remains at dev7.
 
 ### Upgrading to 0.2.567
 
@@ -693,7 +700,7 @@ an additional release gate.
 Maintainers can verify exact clean-HEAD archive bytes before installation:
 
 ```bash
-/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.567-final-r1'
+/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.568-final-r1'
 ```
 
 Use a new output label for every attempt; the verifier refuses an existing
