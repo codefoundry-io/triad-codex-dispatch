@@ -283,7 +283,8 @@ Pass authorized guidance in `review_instructions`. Omitting it is equivalent to 
 Before each native launch, recheck any selected memory-disabled role. If its configuration or
 availability changes, stop and prepare a fresh round. Claude v2 applies its omission settings only
 to child processes. If preflight reports missing CLI options, update Claude Code before retrying.
-Follow the [update procedure](docs/installation.md#update) and start a fresh session.
+
+Follow the [TRIAD plugin update procedure](docs/installation.md#update) and start a fresh session.
 Keep earlier rounds on their retained toolkit. The bundled library remains at dev7.
 
 ### Upgrading to 0.2.567

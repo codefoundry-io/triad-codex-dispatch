@@ -221,6 +221,22 @@ def test_optional_claude_agent_is_checked_without_inference(adapter_case):
     assert any("--agent" in call and "Plan" in call for call in calls)
 
 
+@pytest.mark.parametrize("agent_help", ["--agents <json>", "--agent-config <path>"])
+def test_claude_agent_requires_a_complete_option_name(adapter_case, monkeypatch, agent_help):
+    mod, roster, kwargs, calls, _ = adapter_case()
+    roster["legs"][0]["claude"]["agent"] = "Plan"
+    original = mod.probe
+
+    def probe(argv, **kw):
+        result = original(argv, **kw)
+        return result.replace("--agent", agent_help) if argv[-1] == "--help" else result
+
+    monkeypatch.setattr(mod, "probe", probe)
+    with pytest.raises(ValueError, match=r"Update Claude Code.*--agent$"):
+        mod.prepare_adapters(roster, **kwargs)
+    assert not any(call[-1].startswith("/model") for call in calls)
+
+
 def test_nullable_claude_model_inspects_current_selection_without_resetting_default(adapter_case):
     mod, roster, kwargs, calls, _ = adapter_case()
     roster["legs"][0]["claude"]["model"] = None

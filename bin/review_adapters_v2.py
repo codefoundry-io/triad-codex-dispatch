@@ -164,7 +164,9 @@ def _claude(block: dict, *, cwd: Path, folder: Path, web: bool = False, runtime_
         required += ("--agent",)
     if web:
         required += ("--allowedTools",)
-    missing = [flag for flag in required if flag not in help_text]
+    # Claude advertises --agent and --agents separately, sometimes alongside aliases.
+    advertised = set(re.findall(r"(?<![\w-])--[\w-]+", help_text))
+    missing = [flag for flag in required if flag not in advertised]
     if missing:
         raise ValueError("Update Claude Code to a release supporting the required review controls: "
                          + ", ".join(missing))

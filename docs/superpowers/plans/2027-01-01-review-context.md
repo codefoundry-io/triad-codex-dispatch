@@ -44,7 +44,7 @@
 
 ## Verification commands
 
-Run Python/tests through `/bin/zsh -lic` with escalation and an invocation-owned canonical TMPDIR per project verification policy. Focused: `python3 -m pytest -q tests/test_v2_review_isolation.py`. Complete: `python3 -m pytest -q tests --rootdir . -p no:cacheprovider`. Validate source skills with installed skill-creator `quick_validate.py`; distribution unit contracts are in the suite. Archive verification requires a clean release candidate and is outside this source-only task.
+Run Python/tests through `/bin/zsh -lic` with escalation and an invocation-owned canonical TMPDIR per project verification policy. Focused: `python3 -m pytest -q tests/test_v2_review_isolation.py`. Complete: `python3 -m pytest -q tests --rootdir . -p no:cacheprovider`. Validate source skills with installed skill-creator `quick_validate.py`; distribution unit contracts are in the suite. The original source-only verification excluded release archives.
 
 Library: `uv sync --locked`, `uv run --locked python spec/tools/check_authoring.py`, `uv run --locked python tools/sync_spec_assets.py --check`, `uv run --locked pytest -q`, both `git diff --check`.
 
