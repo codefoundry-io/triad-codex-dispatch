@@ -35,6 +35,10 @@ family count. Use the request's review_kind for plan versus code purpose and
 retain current evidence through the existing export/cleanup lifecycle. Candidate
 schema presence alone does not select v2 or adopt a revision tag.
 For new native v2 attempts, submit the allocated short message verbatim.
+Supply applicable authorized review instructions through `review_instructions`, without operator
+memory. Follow the skill's context-controls reference for a currently exposed memory-disabled native
+role and preserve any allocated `agent_type`. Fresh history does not erase inherited instructions;
+record unavailable controls without silently switching routes or editing global settings.
 Use the public v2 procedure to record observed delivery failures. Keep old
 inline rounds on their retained toolkit.
 

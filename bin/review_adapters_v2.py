@@ -16,7 +16,7 @@ import _common
 import google_preflight_v2
 import review_round
 import shared_runtime
-from claude_wrapper import EFFORT_CHOICES as CLAUDE_EFFORT_CHOICES
+from claude_wrapper import EFFORT_CHOICES as CLAUDE_EFFORT_CHOICES, REVIEW_CONTEXT_ENV
 from review_roster import DEFAULTS, _validate
 from validate_v2 import _json, load_contracts
 
@@ -45,17 +45,17 @@ def _resolve(name, runtime_context):
     return binary
 
 
-def _probe(argv, *, cwd, runtime_context):
+def _probe(argv, *, cwd, runtime_context, env=None):
     if runtime_context is not None:
         argv = shared_runtime.probe_invocation(runtime_context, argv)
-    return probe(argv, cwd=cwd)
+    return probe(argv, cwd=cwd, **({"env": env} if env is not None else {}))
 
 
 def probe(argv: list[str], *, cwd: Path, env: dict | None = None, cli: str = "preflight") -> str:
-    command = argv if not env else ["/usr/bin/env", *(f"{key}={value}" for key, value in env.items()), *argv]
     # Reuse signal handling, direct-child termination and finite output capture. No second
     # subprocess engine or global environment mutation for adapter probes.
-    result = _common._run_once(cli, command, str(cwd), 60, classify_and_log=False)
+    result = _common._run_once(cli, argv, str(cwd), 60, classify_and_log=False,
+                               **({"extra_env": env} if env is not None else {}))
     if result.exit_code != 0 or result.vendor_exit_code != 0:
         raise ValueError("capability probe failed: " + (result.stderr or result.stdout)[-4000:])
     return result.stdout
@@ -88,8 +88,23 @@ def _native(block: dict, capabilities: dict, *, web: bool = False) -> dict:
     if (not isinstance(model, str) or not isinstance(levels, list)
             or any(not isinstance(value, str) for value in levels) or effort not in levels):
         raise ValueError("native requested/default model and effort are not exposed as supported")
+    selection = {}
+    if "memory_disabled_agent" in capabilities:
+        profile = capabilities["memory_disabled_agent"]
+        catalog = capabilities.get("agent_types")
+        if (not isinstance(profile, dict) or set(profile) != {"agent_type", "features"}
+                or not isinstance(profile["agent_type"], str) or not profile["agent_type"].strip()
+                or not isinstance(catalog, list) or any(not isinstance(item, str) for item in catalog)
+                or profile["agent_type"] not in catalog
+                or not isinstance(profile["features"], dict) or set(profile["features"]) != {"memories"}
+                or profile["features"]["memories"] is not False):
+            raise ValueError("native memory-disabled agent requires verified configuration and current tool exposure")
+        selection["agent_type"] = profile["agent_type"]
     return {"model": model, "effort": effort, "binary": None, "cli_version": None,
             "transport_route": "native", "capability_source": "native-spawn-tool",
+            **selection, "context_controls": {
+                "memory": "disabled-by-agent-config" if selection else "uncontrolled",
+                "instructions": "inherited; project discovery may still apply", "effective_memory": "unverified"},
             **({"native_web_available": True} if web else {})}
 
 
@@ -138,14 +153,23 @@ def _claude(block: dict, *, cwd: Path, folder: Path, web: bool = False, runtime_
         raise ValueError("invalid packaged Claude capability document")
     version_text = _probe([binary, "--version"], cwd=cwd, runtime_context=runtime_context)
     found = re.search(r"\b(\d+\.\d+\.\d+)\b", version_text)
-    if found is None or tuple(map(int, found[1].split("."))) < tuple(map(int, data["minimum_preflight_version"].split("."))):
-        raise ValueError("Claude session-only model preflight requires the supported CLI version")
+    if found is None:
+        raise ValueError("Cannot verify the Claude Code version. Check the installed CLI before retrying.")
+    minimum = data["minimum_preflight_version"]
+    if tuple(map(int, found[1].split("."))) < tuple(map(int, minimum.split("."))):
+        raise ValueError(f"Update Claude Code to {minimum} or later for session-only model preflight.")
     help_text = _probe([binary, "--help"], cwd=cwd, runtime_context=runtime_context)
     required = ("--print", "--model", "--effort", "--no-session-persistence", "--permission-mode", "--output-format")
-    if any(flag not in help_text for flag in required) or (agent is not None and "--agent" not in help_text):
-        raise ValueError("installed Claude interface lacks required review controls")
-    if web and "--allowedTools" not in help_text:
-        raise ValueError("Claude web authorization requires native --allowedTools support")
+    if agent is not None:
+        required += ("--agent",)
+    if web:
+        required += ("--allowedTools",)
+    # Claude advertises --agent and --agents separately, sometimes alongside aliases.
+    advertised = set(re.findall(r"(?<![\w-])--[\w-]+", help_text))
+    missing = [flag for flag in required if flag not in advertised]
+    if missing:
+        raise ValueError("Update Claude Code to a release supporting the required review controls: "
+                         + ", ".join(missing))
     command = [binary, "--print", "--no-session-persistence", "--output-format", "text", "--permission-mode", "plan"]
     if agent is not None:
         command += ["--agent", agent]
@@ -153,7 +177,8 @@ def _claude(block: dict, *, cwd: Path, folder: Path, web: bool = False, runtime_
         command += ["--model", model]
     if effort is not None:
         command += ["--effort", effort]
-    selection = _probe(command + (["/model " + model] if model is not None else ["/model"]), cwd=cwd, runtime_context=runtime_context)
+    selection = _probe(command + (["/model " + model] if model is not None else ["/model"]), cwd=cwd,
+                       runtime_context=runtime_context, env=REVIEW_CONTEXT_ENV)
     prefix = "Set model to " if model is not None else "Current model: "
     if not selection.startswith(prefix):
         raise ValueError("Claude refused or did not expose the requested model selection")
@@ -188,7 +213,10 @@ def _claude(block: dict, *, cwd: Path, folder: Path, web: bool = False, runtime_
     capability = {"binary": binary, "cli_version": found[1], "model": requested,
                   "effort": effort, "agent": agent,
                   "selected_model": support["id"] if support else selected,
-                  "capability_scope": "cli-selection", "provider_started": False}
+                  "capability_scope": "cli-selection", "provider_started": False,
+                  "context_env": dict(REVIEW_CONTEXT_ENV), "context_controls": {
+                      "memory": "disabled-by-call", "instructions": "user-project-files-disabled",
+                      "effective_memory": "unverified"}}
     path = folder / "claude-capability.json"
     _new(path, {**capability, "selection_output": selection})
     return {**capability, "transport_route": "claude", "capability_file": str(path)}
@@ -286,6 +314,8 @@ def prepare_adapters(roster: dict, *, review_id: str, cwd: Path, authentication_
         except FileExistsError:
             raise ValueError("capability attempt already recorded") from None
         base = {"review_web_authorized": review_web_authorized, "family": family, "route": None, "agent": None,
+                "context_controls": {"memory": "uncontrolled", "instructions": "provider-managed",
+                                     "effective_memory": "unverified"},
                 "timeout_s": entry["timeout_s"], "cwd": str(cwd), "capabilities_checked": True,
                 "preflight_sha256": None, "preflight_file": None, "selector_file": None}
         try:

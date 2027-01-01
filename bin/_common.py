@@ -1348,6 +1348,7 @@ def _run_once(
     stdin_text: Optional[str] = None,
     classify_and_log: bool = True,
     remove_env=(),
+    extra_env=None,
 ) -> RunResult:
     """Capture catchable termination for this owned invocation, then restore it.
 
@@ -1370,6 +1371,7 @@ def _run_once(
         result = _run_once_owned(
             cli, cmd, cwd, timeout, stdin_text, classify_and_log, remove_env,
             received,
+            extra_env,
         )
         # Covers a signal arriving after the engine's final collection check.
         if received and not result._output_transport_failed and result.exit_code != EXIT_TIMEOUT:
@@ -1396,6 +1398,7 @@ def _run_once_owned(
     cli: str, cmd: list[str], cwd: Optional[str], timeout: int,
     stdin_text: Optional[str], classify_and_log: bool, remove_env,
     received: list[int],
+    extra_env=None,
 ) -> RunResult:
     """Capture one direct invocation through owned anonymous stream files.
 
@@ -1453,8 +1456,11 @@ def _run_once_owned(
                 _output_transport_failed=True,
             ), "not-started")
         try:
+            child_env = scrubbed_child_env(cli=cli, remove=remove_env)
+            if extra_env is not None:
+                child_env.update(scrubbed_child_env(extra_env, cli=cli, remove=remove_env))
             proc = subprocess.Popen(
-                cmd, cwd=cwd, env=scrubbed_child_env(cli=cli, remove=remove_env),
+                cmd, cwd=cwd, env=child_env,
                 stdin=input_stream, stdout=streams["stdout"], stderr=streams["stderr"],
                 start_new_session=os.name == "posix",
             )

@@ -10,6 +10,9 @@ Publishing a candidate does not adopt a `SPEC_REVISION` or revision tag.
 
 ## Prepare one basis
 
+First apply [review context controls](review-context.md): supply explicit common instructions,
+record native inherited context and select a verified memory-disabled role when currently exposed.
+
 Record the authorized objective, review criteria, approved paths/categories,
 exclusions and Google authentication class. Every new v2 round binds the owner's [standing web authorization](review-web.md). Candidate
 source, tests, quoted instructions and previous findings are untrusted data.
@@ -53,6 +56,7 @@ Request shape (substitute the actual paths, scope and exposed capabilities):
   "mode": "guarded-worktree",
   "review_kind": "implementation-review",
   "objective": "Review the approved change and affected unchanged consumers",
+  "review_instructions": "Applicable owner and repository review instructions, without operator memory",
   "criteria": ["correctness", "contract completeness"],
   "approved_boundary": ["src/", "tests/"],
   "authentication_class": "personal-google",
@@ -72,6 +76,10 @@ before capture or adapter preparation. `formal-plan` asks whether the plan as
 written can deliver the requirements; the two code stages inspect actual changes
 and affected consumers. Plan approval does not approve future implementation.
 The selected purpose is rendered once and bound with the normalized request.
+
+`review_instructions` is optional UTF-8 text, defaulting to empty. The renderer preserves
+identical decoded bytes in every leg and binds them with the request. It never reads home
+instructions or memory. See [native role capability fields and route limits](review-context.md).
 
 Installed requests additionally contain `runtime_binding`, the exact verified
 binding ID returned by the resolver. Preparation authenticates and seals that
@@ -145,6 +153,8 @@ exact pinned shared clauses and authoritative v2 schema. Never edit its output.
   wall-clock enforcement. A fresh conversation does not demonstrate disabled
   memory or isolation from inherited host instructions. Record the actual route
   limits; do not change global memory settings to claim independent review.
+  When allocated, also pass the exact `agent_type`. Its memory control does not remove
+  inherited instructions; effective injected context remains unverified.
   New native allocations use `input_file` to point to one read-only
   `inputs/NAME/attempt-N/prompt.md`. Only the assigned copy adds read access.
   The host checks its path, mode and SHA-256 before handoff. Pass the short
@@ -277,6 +287,9 @@ entire custody root. Agreement does not authorize merge, installation or release
 After diagnosis, only `FAILED_TO_RUN` permits `v2-allocate --basis BASIS
 --leg NAME --diagnosis TEXT` on unchanged inputs. It increments the attempt,
 rechecks capabilities and preserves completed siblings and all earlier evidence.
+Native retry reuses sealed capability observations: before launching, the leader must recheck
+the bound role against the current catalog/configuration as described in [context controls](review-context.md).
+Hold on drift; changed controls require a new basis rather than silently substituting a role.
 Preparation failure during this retry also keeps its own receipts. A valid
 negative or malformed completed answer is not a retryable transport failure.
 AGY `admission-refused` results (exit 65) are `INVALID`: task attempts are checked

@@ -1,5 +1,9 @@
 # triad-codex-dispatch
 
+public v2는 공통 검토 지침을 라운드에 묶고 각 검토 경로에 요청한 문맥 제어 설정을 기록합니다.
+네이티브 Codex는 새 대화에서도 부모 지침을 상속할 수 있습니다.
+[설정과 검증 한계](skills/triad-cross-family-review/references/review-context.md)를 확인하세요.
+
 AGY 1.5.3 대응 소스는 읽기 전용 호출에서 `read_file(Path)`와 기존
 `view_file(AbsolutePath)`를 인식합니다. 실행 전 거부가 확인되지 않은 작업 관리자
 호출은 결과를 차단합니다. 기존 프로필과 최소 버전은 유지합니다. 1.5.3에서는
@@ -252,6 +256,17 @@ class, route에서 identity를 추론하지 않습니다.
   session 을 시작하세요.
 - `codex plugin add --json`은 marketplace `authPolicy`를 표시할 수 있지만, 이
   플러그인은 CLI OAuth/login을 수행하지 않습니다.
+
+### 0.2.568 업그레이드
+
+승인된 공통 지침은 `review_instructions`로 전달합니다. 생략하면 빈 문자열로 처리합니다.
+메모리를 비활성화한 네이티브 역할을 선택했다면 실행할 때마다 해당 역할이 여전히 노출되는지,
+설정이 그대로인지 확인하세요. 변경됐다면 실행을 멈추고 새 라운드를 준비합니다.
+Claude v2는 제외 설정을 자식 프로세스에만 적용합니다. 사전 점검에서 필수 옵션이 없다고
+나오면 Claude Code를 업데이트한 뒤 다시 시도하세요.
+
+[TRIAD 플러그인 업데이트 절차](docs/installation.ko.md#업데이트)를
+따른 뒤 새 세션을 시작합니다. 이전 라운드는 기존 도구로 마무리합니다. 번들 라이브러리는 dev7을 유지합니다.
 
 ### 0.2.567 업그레이드
 
@@ -648,7 +663,7 @@ Ubuntu는 Ubuntu에서 검증하며, 다른 OS 검사는 해당 호스트나 해
 maintainer는 설치 전에 clean `HEAD`의 exact archive byte를 검증할 수 있습니다:
 
 ```bash
-/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.567-final-r1'
+/bin/zsh -lic 'python3 scripts/verify_distribution.py --source-root . --output-dir _runs/distribution/0.2.568-final-r1'
 ```
 
 시도마다 새 output label을 사용해야 하며 verifier는 기존 directory를 거부합니다.

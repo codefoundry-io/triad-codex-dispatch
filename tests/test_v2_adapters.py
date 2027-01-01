@@ -221,6 +221,22 @@ def test_optional_claude_agent_is_checked_without_inference(adapter_case):
     assert any("--agent" in call and "Plan" in call for call in calls)
 
 
+@pytest.mark.parametrize("agent_help", ["--agents <json>", "--agent-config <path>"])
+def test_claude_agent_requires_a_complete_option_name(adapter_case, monkeypatch, agent_help):
+    mod, roster, kwargs, calls, _ = adapter_case()
+    roster["legs"][0]["claude"]["agent"] = "Plan"
+    original = mod.probe
+
+    def probe(argv, **kw):
+        result = original(argv, **kw)
+        return result.replace("--agent", agent_help) if argv[-1] == "--help" else result
+
+    monkeypatch.setattr(mod, "probe", probe)
+    with pytest.raises(ValueError, match=r"Update Claude Code.*--agent$"):
+        mod.prepare_adapters(roster, **kwargs)
+    assert not any(call[-1].startswith("/model") for call in calls)
+
+
 def test_nullable_claude_model_inspects_current_selection_without_resetting_default(adapter_case):
     mod, roster, kwargs, calls, _ = adapter_case()
     roster["legs"][0]["claude"]["model"] = None
@@ -257,8 +273,9 @@ def test_C65_later_cli_version_preserves_capability_checks(adapter_case, monkeyp
         return result.replace("--no-session-persistence", "") if missing_control and argv[-1] == "--help" else result
     monkeypatch.setattr(mod, "probe", probe)
     if not accepted:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Update Claude Code") as error:
             mod.prepare_adapters(roster, **kwargs)
+        assert ("--no-session-persistence" if missing_control else "2.1.205") in str(error.value)
         assert not any(call[-1].startswith("/model") for call in calls)
         return
     result = mod.prepare_adapters(roster, **kwargs)["claude"]
@@ -266,6 +283,14 @@ def test_C65_later_cli_version_preserves_capability_checks(adapter_case, monkeyp
     requested = model if version == "2.1.205" else "opus"
     assert (result["cli_version"], result["model"], result["selected_model"], result["effort"]) == (version, requested, model, effort)
     assert any(call[-1] == "/model " + requested for call in calls)
+
+
+def test_claude_web_preflight_identifies_the_required_update(adapter_case):
+    mod, roster, kwargs, calls, _ = adapter_case()
+    with pytest.raises(ValueError, match="Update Claude Code") as error:
+        mod.prepare_adapters(roster, **kwargs, review_web_authorized=True)
+    assert "--allowedTools" in str(error.value)
+    assert not any(call[-1].startswith("/model") for call in calls)
 
 
 @pytest.mark.parametrize("case", ["later", "missing-capability", "missing-control", "below-floor"])
